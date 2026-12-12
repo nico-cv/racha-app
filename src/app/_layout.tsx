@@ -1,0 +1,43 @@
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from 'react';
+import { useFonts, Archivo_700Bold, Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { fonts, useTheme } from '../theme';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  const t = useTheme();
+  const [loaded] = useFonts({ Archivo_700Bold, Archivo_800ExtraBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold });
+
+  useEffect(() => {
+    if (loaded) SplashScreen.hideAsync();
+  }, [loaded]);
+
+  if (!loaded) return null;
+
+  return (
+    <>
+      <StatusBar style={t.mode === 'dark' ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: t.bg },
+          headerTintColor: t.text,
+          headerTitleStyle: { fontFamily: fonts.displayBold },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: t.bg },
+        }}
+      >
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="bienvenida" options={{ headerShown: false }} />
+        <Stack.Screen name="sesion/[id]" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
+        <Stack.Screen name="resumen/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
+        <Stack.Screen name="ejercicio/[id]" options={{ title: "" }} />
+        <Stack.Screen name="ejercicio/nuevo" options={{ title: "Nuevo ejercicio" }} />
+        <Stack.Screen name="editar-sesion/[id]" options={{ title: "Editar sesión" }} />
+      </Stack>
+    </>
+  );
+}

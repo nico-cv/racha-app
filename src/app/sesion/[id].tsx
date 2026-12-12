@@ -1,0 +1,396 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ExercisePicker } from '../../components/ExercisePicker';
+import { RachaMark } from '../../components/RachaMark';
+import { Body, Button, fmtClock, fmtDay, fmtKg } from '../../components/ui';
+import type { Exercise } from '../../catalog/exercises';
+import { getState, setState, useStore } from '../../data/store';
+import type { LoggedExercise, LoggedSession, LoggedSet } from '../../data/types';
+import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, trainedDays, weekSessions } from '../../domain/training';
+import { Theme, brand, fonts, useTheme } from '../../theme';
+
+export default function SesionScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const session = useStore((s) => s.sessions.find((x) => x.id === id));
+  const program = useStore((s) => s.program);
+  const t = useTheme();
+  const st = useMemo(() => styles(t), [t]);
+  const insets = useSafeAreaInsets();
+
+  const [exIndex, setExIndex] = useState(0);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [restAt, setRestAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
+  const [day] = useState(() => trainedDays(getState()) + 1);
+
+  useEffect(() => {
+    const h = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(h);
+  }, []);
+
+  const planned = useMemo(() => weekSessions(program).find((x) => x.id === session?.plannedSessionId), [program, session?.plannedSessionId]);
+
+  if (!session) {
+    return (
+      <View style={[st.root, { padding: 24, paddingTop: insets.top + 24, gap: 12 }]}>
+        <Body>No encontramos esta sesión.</Body>
+        <Button title="Volver" onPress={() => router.back()} />
+      </View>
+    );
+  }
+
+  const patchSession = (fn: (s: LoggedSession) => LoggedSession) =>
+    setState((s) => ({ sessions: s.sessions.map((x) => (x.id === session.id ? fn(x) : x)) }));
+
+  const patchExercise = (i: number, fn: (e: LoggedExercise) => LoggedExercise) =>
+    patchSession((s) => ({ ...s, exercises: s.exercises.map((e, ei) => (ei === i ? fn(e) : e)) }));
+
+  const logExercise = (ex: Exercise): LoggedExercise => {
+    const s = getState();
+    const last = lastSetsFor(s, ex.id, session.id);
+    const work = last?.sets.filter((x) => x.type === 'efectiva') ?? [];
+    return {
+      exerciseId: ex.id,
+      prescribedId: null,
+      factors: factorsFor(s, ex),
+      sets: defaultSets(ex).map((ps, i) => ({
+        type: ps.type,
+        kg: work[Math.min(i, work.length - 1)]?.kg ?? 0,
+        reps: work[Math.min(i, work.length - 1)]?.reps ?? ps.repsMax,
+        rir: ps.rir,
+        doneAt: null,
+      })),
+    };
+  };
+
+  const onPick = (ex: Exercise) => {
+    if (picker === 'add') {
+      patchSession((s) => ({ ...s, exercises: [...s.exercises, logExercise(ex)] }));
+      setExIndex(session.exercises.length);
+    } else if (picker === 'swap') {
+      const old = session.exercises[exIndex];
+      const fresh = logExercise(ex);
+      patchExercise(exIndex, () => ({ ...fresh, prescribedId: old.prescribedId, sets: fresh.sets.length === old.sets.length ? fresh.sets : old.sets.map((x, i) => fresh.sets[i] ?? { ...x, doneAt: null }) }));
+    }
+    setEditing(null);
+    setPicker(null);
+  };
+
+  const finish = () => {
+    const any = session.exercises.some((e) => e.sets.some((x) => x.doneAt));
+    if (!any) {
+      Alert.alert('¿Descartar la sesión?', 'No marcaste ninguna serie como hecha.', [
+        { text: 'Seguir entrenando', style: 'cancel' },
+        {
+          text: 'Descartar',
+          style: 'destructive',
+          onPress: () => {
+            setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== session.id) }));
+            router.back();
+          },
+        },
+      ]);
+      return;
+    }
+    patchSession((s) => ({ ...s, finishedAt: Date.now() }));
+    router.replace(`/resumen/${session.id}`);
+  };
+
+  const header = (
+    <View style={st.top}>
+      <RachaMark size={30} />
+      <View style={{ flex: 1 }}>
+        <Text style={st.muted13} numberOfLines={1}>
+          {session.name}
+          {session.exercises.length ? ` · ejercicio ${Math.min(exIndex, session.exercises.length - 1) + 1} de ${session.exercises.length}` : ''}
+        </Text>
+        <Text style={st.brandLine}>RACHA · DÍA {day}</Text>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={st.muted12}>Sesión</Text>
+        <Text style={st.clock}>{fmtClock(Math.floor((now - session.startedAt) / 1000))}</Text>
+      </View>
+    </View>
+  );
+
+  if (!session.exercises.length) {
+    return (
+      <View style={[st.root, { paddingTop: insets.top }]}>
+        {header}
+        <View style={{ padding: 20, gap: 12 }}>
+          <Text style={st.h1}>Sesión libre</Text>
+          <Body muted>Agrega el primer ejercicio para empezar a anotar.</Body>
+          <Button title="Agregar ejercicio" onPress={() => setPicker('add')} />
+          <Button title="Terminar sesión" kind="ghost" onPress={finish} />
+        </View>
+        <ExercisePicker visible={!!picker} onClose={() => setPicker(null)} onPick={onPick} />
+      </View>
+    );
+  }
+
+  const idx = Math.min(exIndex, session.exercises.length - 1);
+  const log = session.exercises[idx];
+  const ex = findExercise(getState(), log.exerciseId);
+  const pe = planned?.exercises.find((x) => x.id === log.prescribedId);
+  const workPlan = pe?.sets.filter((x) => x.type === 'efectiva') ?? [];
+  const restSec = pe?.sets[0]?.restSec ?? (ex?.kind === 'compuesto' ? 150 : 90);
+  const next = log.sets.findIndex((x) => !x.doneAt);
+  const best = bestE1rm(getState(), log.exerciseId, session.id);
+  const last = lastSetsFor(getState(), log.exerciseId, session.id);
+  const restSecs = restAt ? Math.floor((now - restAt) / 1000) : 0;
+  const restPct = restAt ? Math.min(1, restSecs / restSec) : 0;
+  const isLast = idx === session.exercises.length - 1;
+  const step = ex?.stepKg || 1;
+
+  const updateSet = (i: number, patch: Partial<LoggedSet>) =>
+    patchExercise(idx, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === i ? { ...x, ...patch } : x)) }));
+
+  const markDone = () => {
+    if (next < 0) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    updateSet(next, { doneAt: Date.now() });
+    setEditing(next);
+    setRestAt(Date.now());
+  };
+
+  const editIdx = editing !== null && editing < log.sets.length ? editing : next >= 0 ? next : log.sets.length - 1;
+  const editSet = log.sets[editIdx];
+
+  const bump = (field: 'kg' | 'reps' | 'rir', d: number) => {
+    if (!editSet) return;
+    updateSet(editIdx, { [field]: Math.max(0, Math.round((editSet[field] + d) * 10) / 10) });
+  };
+
+  const addSet = () => {
+    const base = log.sets[log.sets.length - 1] ?? { type: 'efectiva' as const, kg: 0, reps: 10, rir: 2, doneAt: null };
+    patchExercise(idx, (e) => ({ ...e, sets: [...e.sets, { ...base, type: 'efectiva', doneAt: null }] }));
+  };
+
+  const removeSet = () => {
+    if (!editSet || log.sets.length <= 1) return;
+    patchExercise(idx, (e) => ({ ...e, sets: e.sets.filter((_, i) => i !== editIdx) }));
+    setEditing(null);
+  };
+
+  const toggleType = () => {
+    if (!editSet) return;
+    updateSet(editIdx, { type: editSet.type === 'aprox' ? 'efectiva' : 'aprox' });
+  };
+
+  const goExercise = (i: number) => {
+    setExIndex(i);
+    setEditing(null);
+  };
+
+  const planText = workPlan.length
+    ? `${workPlan.length} × ${workPlan[0].repsMin}–${workPlan[0].repsMax} · RIR ${workPlan[0].rir} · ${restSec} s`
+    : `${restSec} s descanso`;
+
+  let workN = 0;
+
+  return (
+    <View style={[st.root, { paddingTop: insets.top }]}>
+      {header}
+
+      <View style={st.restCard}>
+        <View style={st.rowBetween}>
+          <Text style={st.muted13}>{restAt && restSecs >= restSec ? 'Descanso cumplido' : 'Descanso'}</Text>
+          <Text style={st.restBig}>
+            {fmtClock(restSecs)}
+            <Text style={st.restSmall}> / {fmtClock(restSec)}</Text>
+          </Text>
+        </View>
+        <View style={st.bar}>
+          <View style={[st.barFill, { width: `${restPct * 100}%` }]} />
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={st.body}>
+        <View style={st.titleRow}>
+          <Pressable style={{ flex: 1 }} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${log.exerciseId}`)}>
+            <Text style={st.h1}>{ex?.name ?? log.exerciseId}</Text>
+          </Pressable>
+          <Text style={st.planText}>{planText}</Text>
+        </View>
+
+        <View style={{ gap: 6 }}>
+          <View style={[st.setRow, { minHeight: 18 }]}>
+            {['Serie', 'kg', 'Reps', 'RIR', ''].map((h, i) => (
+              <Text key={i} style={[st.head, i === 4 && { width: 84, flex: 0 }]}>
+                {h}
+              </Text>
+            ))}
+          </View>
+          {log.sets.map((x, i) => {
+            const isNext = i === next;
+            const aprox = x.type === 'aprox';
+            if (!aprox) workN++;
+            const pr = !aprox && !!x.doneAt && best > 0 && e1rm(x.kg, x.reps) > best + 0.05;
+            return (
+              <Pressable
+                key={i}
+                accessibilityRole="button"
+                accessibilityLabel={`Serie ${aprox ? 'de aproximación' : workN}: ${fmtKg(x.kg)} kilos, ${x.reps} repeticiones, RIR ${x.rir}`}
+                onPress={() => setEditing(i)}
+                style={[st.setRow, isNext ? st.rowNext : x.doneAt ? st.rowDone : st.rowPending, editing === i && !isNext && { borderColor: t.currentBorder }]}
+              >
+                <Text style={st.cellN}>{aprox ? 'A' : workN}</Text>
+                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{fmtKg(x.kg)}</Text>
+                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{x.reps}</Text>
+                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{x.rir}</Text>
+                <View style={{ width: 84, alignItems: 'flex-end' }}>
+                  {pr ? <Text style={st.prPill}>Récord</Text> : <Text style={st.muted12}>{x.doneAt ? '✓ hecha' : isNext ? 'ahora' : ''}</Text>}
+                </View>
+              </Pressable>
+            );
+          })}
+          <Text style={st.note}>
+            {last
+              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Solo corriges lo que cambió. "A" = aproximación, no suma volumen.`
+              : 'Primera vez con este ejercicio: ajusta la carga de partida.'}
+          </Text>
+        </View>
+
+        {editSet ? (
+          <View style={st.editCard}>
+            <View style={st.rowBetween}>
+              <Text style={st.editTitle}>
+                {editSet.type === 'aprox' ? 'Aproximación' : `Serie ${editIdx + 1}`} · ¿cambió algo?
+              </Text>
+              <Text style={st.muted12}>{editSet.doneAt ? 'mientras descansas' : 'antes de hacerla'}</Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <MiniStepper t={t} label={ex?.bilateralDumbbells ? 'kg (c/u)' : ex?.loadType === 'asistida' ? 'kg asist.' : ex?.loadType === 'peso corporal + lastre' ? 'kg lastre' : 'kg'} value={fmtKg(editSet.kg)} onDown={() => bump('kg', -step)} onUp={() => bump('kg', step)} />
+              <MiniStepper t={t} label="Reps" value={String(editSet.reps)} onDown={() => bump('reps', -1)} onUp={() => bump('reps', 1)} />
+              <MiniStepper t={t} label="RIR" value={String(editSet.rir)} onDown={() => bump('rir', -1)} onUp={() => bump('rir', 1)} />
+            </View>
+            <View style={st.exNav}>
+              <Pressable accessibilityRole="button" onPress={toggleType} style={st.navBtn}>
+                <Text style={st.link}>{editSet.type === 'aprox' ? 'Marcar como efectiva' : 'Marcar como aproximación'}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" onPress={removeSet} disabled={log.sets.length <= 1} style={st.navBtn}>
+                <Text style={[st.link, log.sets.length <= 1 && { opacity: 0.35 }]}>Quitar serie</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={st.exNav}>
+          <Pressable accessibilityRole="button" disabled={idx === 0} onPress={() => goExercise(idx - 1)} style={st.navBtn}>
+            <Text style={[st.link, idx === 0 && { opacity: 0.35 }]}>‹ Anterior</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={addSet} style={st.navBtn}>
+            <Text style={st.link}>+ Serie</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={isLast} onPress={() => goExercise(idx + 1)} style={st.navBtn}>
+            <Text style={[st.link, isLast && { opacity: 0.35 }]}>Siguiente ›</Text>
+          </Pressable>
+        </View>
+        <View style={st.exNav}>
+          <Pressable accessibilityRole="button" onPress={() => setPicker('swap')} style={st.navBtn}>
+            <Text style={st.link}>Cambiar ejercicio</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setPicker('add')} style={st.navBtn}>
+            <Text style={st.link}>+ Ejercicio</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      <View style={[st.bottom, { paddingBottom: 16 + insets.bottom }]}>
+        {next >= 0 ? (
+          <Pressable accessibilityRole="button" onPress={markDone} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
+            <Text style={st.primaryText}>{log.sets[next].type === 'aprox' ? 'Aproximación hecha' : `Serie ${log.sets.slice(0, next + 1).filter((x) => x.type !== 'aprox').length} hecha`} · iniciar descanso</Text>
+          </Pressable>
+        ) : isLast ? (
+          <Pressable accessibilityRole="button" onPress={finish} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
+            <Text style={st.primaryText}>Terminar sesión</Text>
+          </Pressable>
+        ) : (
+          <Pressable accessibilityRole="button" onPress={() => goExercise(idx + 1)} style={st.secondary}>
+            <Text style={st.secondaryText} numberOfLines={1}>
+              Siguiente: {findExercise(getState(), session.exercises[idx + 1].exerciseId)?.name} ›
+            </Text>
+          </Pressable>
+        )}
+        {next >= 0 || !isLast ? (
+          <Pressable accessibilityRole="button" onPress={finish} style={{ alignSelf: 'center', padding: 6 }}>
+            <Text style={st.link}>Terminar sesión</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <ExercisePicker
+        visible={!!picker}
+        title={picker === 'swap' ? 'Cambiar por…' : 'Agregar ejercicio'}
+        suggestedIds={picker === 'swap' ? ex?.substitutes : undefined}
+        onClose={() => setPicker(null)}
+        onPick={onPick}
+      />
+    </View>
+  );
+}
+
+function MiniStepper({ t, label, value, onDown, onUp }: { t: Theme; label: string; value: string; onDown: () => void; onUp: () => void }) {
+  const st = styles(t);
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={[st.muted12, { marginBottom: 4 }]}>{label}</Text>
+      <View style={st.stepper}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Menos ${label}`} onPress={onDown} style={st.stepBtn}>
+          <Text style={st.stepSign}>−</Text>
+        </Pressable>
+        <Text style={st.stepVal}>{value}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Más ${label}`} onPress={onUp} style={st.stepBtn}>
+          <Text style={st.stepSign}>+</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = (t: Theme) =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: t.bg },
+    top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: t.line },
+    muted12: { fontFamily: fonts.body, fontSize: 12, color: t.muted },
+    muted13: { fontFamily: fonts.body, fontSize: 13, color: t.muted },
+    brandLine: { fontFamily: fonts.display, fontSize: 15, letterSpacing: 2, color: t.text },
+    clock: { fontFamily: fonts.displayBold, fontSize: 18, color: t.text },
+    restCard: { marginHorizontal: 20, marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, gap: 10 },
+    rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+    restBig: { fontFamily: fonts.display, fontSize: 34, color: t.text },
+    restSmall: { fontFamily: fonts.bodySemi, fontSize: 16, color: t.muted },
+    bar: { height: 8, borderRadius: 4, backgroundColor: t.line, overflow: 'hidden' },
+    barFill: { height: '100%', borderRadius: 4, backgroundColor: brand.aqua },
+    body: { padding: 20, gap: 16 },
+    titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 },
+    h1: { fontFamily: fonts.display, fontSize: 28, lineHeight: 31, color: t.text },
+    planText: { fontFamily: fonts.body, fontSize: 13, color: t.muted, textAlign: 'right', maxWidth: 140 },
+    setRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 54, borderRadius: 14, paddingHorizontal: 10 },
+    head: { flex: 1, textAlign: 'center', fontFamily: fonts.body, fontSize: 12, color: t.muted },
+    rowNext: { backgroundColor: t.current, borderWidth: 2, borderColor: t.currentBorder },
+    rowDone: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line },
+    rowPending: { borderWidth: 1, borderStyle: 'dashed', borderColor: t.line },
+    cellN: { flex: 1, textAlign: 'center', fontFamily: fonts.bodySemi, fontSize: 15, color: t.muted },
+    cell: { flex: 1, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 19, color: t.text },
+    prPill: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: brand.orange, color: brand.ink, fontFamily: fonts.bodyBold, fontSize: 11 },
+    note: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: t.muted, paddingHorizontal: 4 },
+    editCard: { borderRadius: 18, padding: 14, backgroundColor: t.current, gap: 10 },
+    editTitle: { fontFamily: fonts.bodyBold, fontSize: 14, color: t.text },
+    stepper: { flexDirection: 'row', alignItems: 'center', backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 14, overflow: 'hidden' },
+    stepBtn: { width: 40, height: 52, alignItems: 'center', justifyContent: 'center' },
+    stepSign: { fontFamily: fonts.bodySemi, fontSize: 22, color: t.text },
+    stepVal: { flex: 1, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 18, color: t.text },
+    exNav: { flexDirection: 'row', justifyContent: 'space-between' },
+    navBtn: { paddingVertical: 10, paddingHorizontal: 4 },
+    link: { fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' },
+    bottom: { paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.line, gap: 8, backgroundColor: t.bg },
+    primary: { height: 60, borderRadius: 18, backgroundColor: brand.aqua, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+    primaryText: { fontFamily: fonts.bodyBold, fontSize: 16, color: brand.ink },
+    secondary: { height: 60, borderRadius: 18, borderWidth: 2, borderColor: brand.aqua, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
+    secondaryText: { fontFamily: fonts.bodyBold, fontSize: 16, color: t.text },
+  });

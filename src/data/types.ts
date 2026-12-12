@@ -1,0 +1,102 @@
+import type { MuscleGroup } from '../catalog/muscles';
+
+// Fichas del modelo de datos v0, en su versión local (sin nube todavía).
+
+export type Level = 'principiante' | 'intermedio' | 'avanzado';
+export type Goal =
+  | 'Hipertrofia' | 'Fuerza' | 'Recomposición / pérdida de grasa' | 'Resistencia muscular'
+  | 'Potencia / atlético' | 'Salud general';
+
+export type Profile = {
+  name: string;
+  birthDate: string | null; // AAAA-MM-DD
+  sex: 'hombre' | 'mujer' | 'otro' | null;
+  heightCm: number | null;
+  level: Level;
+  goal: Goal;
+  secondaryGoal: Goal | null;
+  daysPerWeek: number;
+  minutesPerSession: number;
+  equipment: 'gimnasio completo' | 'gimnasio básico' | 'casa';
+  injuries: string[]; // zonas: hombro, rodilla, zona lumbar, codo, muñeca
+  effortScale: 'RIR' | 'RPE';
+  unit: 'kg' | 'lb';
+  targetWeightKg: number | null;
+};
+
+export type Measurement = {
+  id: string;
+  date: number;
+  weightKg: number;
+  bodyFatPct: number | null;
+  method: 'manual' | 'foto con IA' | 'pliegues' | 'bioimpedancia' | 'otro';
+};
+
+export type SetType = 'aprox' | 'efectiva';
+
+export type PrescribedSet = {
+  type: SetType;
+  repsMin: number;
+  repsMax: number;
+  amrap?: boolean;
+  kg: number | null;
+  rir: number;
+  restSec: number;
+};
+
+export type PrescribedExercise = {
+  id: string;
+  exerciseId: string;
+  superset?: string; // A1, A2…
+  tempo?: string;
+  technique?: string;
+  notes?: string;
+  sets: PrescribedSet[];
+};
+
+export type PlannedSession = {
+  id: string;
+  name: string;
+  day: number | null; // 0 = lunes … 6 = domingo
+  exercises: PrescribedExercise[];
+};
+
+export type Week = { id: string; number: number; deload: boolean; sessions: PlannedSession[] };
+export type BlockType = 'acumulación' | 'intensificación' | 'realización' | 'descarga';
+export type Block = { id: string; type: BlockType; weeks: Week[] };
+
+export type Program = {
+  id: string;
+  name: string;
+  goal: Goal;
+  startDate: number;
+  priorityGroups: MuscleGroup[];
+  blocks: Block[];
+};
+
+export type LoggedSet = {
+  type: SetType;
+  kg: number;
+  reps: number;
+  rir: number;
+  doneAt: number | null;
+  comment?: string;
+};
+
+export type LoggedExercise = {
+  exerciseId: string;
+  prescribedId: string | null;
+  factors: Record<string, number>; // copia de los factores usados ese día
+  sets: LoggedSet[];
+};
+
+export type LoggedSession = {
+  id: string;
+  plannedSessionId: string | null;
+  name: string;
+  startedAt: number;
+  finishedAt: number | null;
+  rating: number | null;
+  note: string;
+  exercises: LoggedExercise[];
+};

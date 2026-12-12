@@ -4,17 +4,20 @@ App de entrenamiento de fuerza: planifica, registra cada serie en el gimnasio y 
 
 ## Estado
 
-Primera versión de prueba para Android:
+Versión 1 en construcción, solo Android y solo en el teléfono (sin respaldo en la nube todavía):
 
-- Registro de series de una sesión de ejemplo (Torso A): kg, reps y RIR, con precarga de la última vez.
-- Cronómetro de descanso y botón "Serie hecha".
-- Récord personal (1RM estimado con Epley) marcado en naranja.
-- Todo se guarda en el teléfono (`expo-sqlite`), funciona sin señal.
-- Modo claro y oscuro automáticos según el teléfono.
+- **Hoy**: la sesión que toca según la rotación, semana en curso y acceso a la última sesión.
+- **Sesión**: registro de series (kg, reps, RIR) con precarga de la última vez, descanso con cronómetro, series de aproximación, cambiar o agregar ejercicios, récords en naranja.
+- **Resumen**: series efectivas, tonelaje, récords, series por grupo muscular, nota y valoración.
+- **Rutina**: sesiones desde plantillas (se copian), día de la semana, editor de series/reps/RIR/descanso, músculos prioritarios y volumen semanal planificado con bandas.
+- **Ejercicios**: catálogo con músculos y factores; ajustes personales de factor; historial y 1RM estimado (Epley, ≤10 reps); ejercicios propios.
+- **Progreso**: mapa corporal 2D y volumen por grupo (hecho o plan), mejores 1RM, peso corporal e historial.
+- **Perfil**: datos, objetivo, mediciones y molestias (avisos en ejercicios que cargan esa zona).
+- Modo claro y oscuro automáticos.
 
 ## Instalar en Android
 
-Cada cambio en `main` genera un instalador. Entra a **Releases** en GitHub desde el teléfono,
+El instalador se genera a pedido: en GitHub, pestaña **Actions** → "Instalador Android (APK)" → **Run workflow**. Luego entra a **Releases** desde el teléfono,
 descarga el `app-release.apk` más reciente y ábrelo (Android pedirá permitir instalar apps de esta fuente).
 
 ## Desarrollo
