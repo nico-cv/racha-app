@@ -43,7 +43,22 @@ export default function Perfil() {
 
   return (
     <Screen>
-      <H1>Perfil</H1>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <H1>Perfil</H1>
+        <Pressable
+          accessibilityRole="button"
+          hitSlop={10}
+          onPress={() =>
+            confirmAction('¿Empezar de cero?', 'Se borran perfil, rutina, historial y mediciones de este teléfono y vuelves al inicio. No se puede deshacer.', [
+              { text: 'Cancelar', style: 'cancel' },
+              { text: 'Borrar todo', style: 'destructive', onPress: () => { resetState(); router.replace('/bienvenida'); } },
+            ])
+          }
+          style={{ paddingHorizontal: 12, height: 36, borderRadius: 18, borderWidth: 1, borderColor: t.line, justifyContent: 'center' }}
+        >
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>Empezar de cero</Text>
+        </Pressable>
+      </Row>
 
       <Card>
         <Label>Mediciones</Label>
@@ -127,16 +142,6 @@ export default function Perfil() {
       </Card>
 
       <Body muted style={{ fontSize: 12, textAlign: 'center' }}>Tus datos se guardan solo en este teléfono. Racha · EST. 2026</Body>
-      <Button
-        title="Borrar todos mis datos"
-        kind="ghost"
-        onPress={() =>
-          confirmAction('¿Borrar todos tus datos?', 'Se borran perfil, rutina, historial y mediciones de este teléfono. No se puede deshacer.', [
-            { text: 'Cancelar', style: 'cancel' },
-            { text: 'Borrar todo', style: 'destructive', onPress: () => { resetState(); router.replace('/bienvenida'); } },
-          ])
-        }
-      />
     </Screen>
   );
 }
