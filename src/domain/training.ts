@@ -2,7 +2,7 @@ import { exercises as baseExercises, Exercise } from '../catalog/exercises';
 import { muscleById, MuscleGroup, muscleGroups } from '../catalog/muscles';
 import { splitByDays, templates } from '../catalog/templates';
 import { AppState, uid } from '../data/store';
-import type { BlockType, Goal, LoggedSession, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
+import type { BlockType, CardioType, Goal, LoggedSession, PlannedCardio, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
 
 export function allExercises(s: AppState): Exercise[] {
   return [...baseExercises, ...s.customExercises];
@@ -275,45 +275,80 @@ export function mainGroupOf(ex: Exercise): MuscleGroup | undefined {
   return m ? muscleById[m.muscle]?.group : undefined;
 }
 
+const lowerGroups: MuscleGroup[] = ['Glúteo', 'Cuádriceps', 'Isquios', 'Aductores', 'Pantorrilla', 'Tibial', 'Lumbar'];
+
+export type CalendarSlot = { day: number; templateId: string };
+
 export type ProgramPlan = {
-  days: number;
+  slots: CalendarSlot[];
+  cardio: PlannedCardio[];
   priorityGroups: MuscleGroup[];
   microGoal: Goal;
   microcycles: number;
   mesoGoal: BlockType;
 };
 
-// Arma el microciclo con el split sugerido y suma ejercicios a los músculos prioritarios hasta ~10 series directas.
-export function createProgramFromPlan(s: AppState, plan: ProgramPlan): Program {
-  const base = createProgram(s, plan.days);
-  let sessions = base.blocks[0].weeks[0].sessions;
+export const cardioTypes: CardioType[] = ['Caminata', 'Trote', 'Bicicleta', 'Elíptica', 'Remo', 'Natación', 'HIIT'];
+
+// Reparte el split sugerido en la semana dejando descansos entre medio.
+export function suggestSlots(days: number): CalendarSlot[] {
+  const n = Math.min(7, Math.max(1, days));
+  const layout: Record<number, number[]> = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] };
+  return splitByDays[n].templateIds.map((templateId, i) => ({ day: layout[n][i], templateId }));
+}
+
+// Suma ejercicios a los músculos prioritarios hasta ~10 series directas por microciclo.
+export function addPriorityVolume(s: AppState, sessions: PlannedSession[], priority: MuscleGroup[]): PlannedSession[] {
   const directFor = (g: MuscleGroup) =>
     sessions.reduce(
       (n, ps) => n + ps.exercises.filter((pe) => { const ex = findExercise(s, pe.exerciseId); return ex && mainGroupOf(ex) === g; }).reduce((k, pe) => k + pe.sets.filter((x) => x.type === 'efectiva').length, 0),
       0,
     );
-  for (const g of plan.priorityGroups) {
+  for (const g of priority) {
     const candidates = allExercises(s)
       .filter((e) => mainGroupOf(e) === g)
       .sort((a, b) => Number(a.kind === 'compuesto') - Number(b.kind === 'compuesto'));
     let guard = 0;
-    while (directFor(g) < 10 && guard++ < 4 && candidates.length) {
+    while (sessions.length && directFor(g) < 10 && guard++ < 4 && candidates.length) {
       const used = new Set(sessions.flatMap((ps) => ps.exercises.map((pe) => pe.exerciseId)));
       const ex = candidates.find((c) => !used.has(c.id)) ?? candidates[guard % candidates.length];
-      const target = [...sessions].filter((ps) => !ps.exercises.some((pe) => pe.exerciseId === ex.id)).sort((a, b) => a.exercises.length - b.exercises.length)[0];
+      // Preferir sesiones que ya trabajan la misma zona (tren superior o inferior).
+      const lower = (gr?: MuscleGroup) => !!gr && lowerGroups.includes(gr);
+      const sameZone = (ps: PlannedSession) => ps.exercises.some((pe) => { const e = findExercise(s, pe.exerciseId); return e && lower(mainGroupOf(e)) === lower(g); });
+      const free = [...sessions].filter((ps) => !ps.exercises.some((pe) => pe.exerciseId === ex.id));
+      const pool = free.some(sameZone) ? free.filter(sameZone) : free;
+      const target = pool.sort((a, b) => a.exercises.length - b.exercises.length)[0];
       if (!target) break;
       sessions = sessions.map((ps) => (ps.id === target.id ? { ...ps, exercises: [...ps.exercises, prescribe(ex)] } : ps));
     }
   }
+  return sessions;
+}
+
+export function sessionsFromSlots(s: AppState, slots: CalendarSlot[]): PlannedSession[] {
+  const sorted = [...slots].sort((a, b) => a.day - b.day);
+  const count: Record<string, number> = {};
+  return sorted.map((slot) => {
+    const base = sessionFromTemplate(s, slot.templateId);
+    count[slot.templateId] = (count[slot.templateId] ?? 0) + 1;
+    return { ...base, day: slot.day, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
+  });
+}
+
+export function createProgramFromPlan(s: AppState, plan: ProgramPlan): Program {
+  const sessions = addPriorityVolume(s, sessionsFromSlots(s, plan.slots), plan.priorityGroups);
+  const n = sessions.length;
   return {
-    ...base,
-    name: `${plan.microGoal} · ${plan.days} ${plan.days === 1 ? 'día' : 'días'}`,
+    id: uid('prog'),
+    name: `${plan.microGoal} · ${n} ${n === 1 ? 'día' : 'días'}`,
     goal: plan.microGoal,
+    startDate: Date.now(),
     microGoal: plan.microGoal,
     microcycles: plan.microcycles,
     mesoGoal: plan.mesoGoal,
     priorityGroups: plan.priorityGroups,
-    blocks: [{ ...base.blocks[0], type: plan.mesoGoal, weeks: [{ ...base.blocks[0].weeks[0], sessions }] }],
+    cardio: plan.cardio,
+    blocks: [{ id: uid('blk'), type: plan.mesoGoal, weeks: [{ id: uid('wk'), number: 1, deload: false, sessions }] }],
   };
 }
 

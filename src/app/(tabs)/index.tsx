@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay } from '../../components/ui';
-import { getState, setState, useStore } from '../../data/store';
+import { getState, setState, uid, useStore } from '../../data/store';
+import { dayNames } from '../../components/WeekCalendar';
 import { findExercise, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
 
@@ -17,6 +18,13 @@ export default function Hoy() {
   const pos = programPosition(state);
   const days = trainedDays(state);
   const open = sessions.find((s) => !s.finishedAt);
+  const cardioLog = useStore((s) => s.cardioLog);
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const todayStr = new Date().toDateString();
+  const cardioToday = (program?.cardio ?? []).filter((c) => c.day === todayIdx);
+  const cardioDone = (id: string) => cardioLog.some((l) => l.id.startsWith(id + '@') && new Date(l.date).toDateString() === todayStr);
+  const nextLabel = next && next.day !== null && next.day !== todayIdx ? `Próxima · ${dayNames[next.day].toLowerCase()}` : 'Hoy toca';
+  const restToday = !!next && next.day !== null && next.day !== todayIdx;
   const weekStart = startOfWeek();
   const doneThisWeek = sessions.filter((s) => s.finishedAt && s.startedAt >= weekStart).length;
   const last = [...sessions].filter((s) => s.finishedAt).sort((a, b) => b.startedAt - a.startedAt)[0];
@@ -64,6 +72,26 @@ export default function Hoy() {
         </View>
       </Card>
 
+      {restToday && !open ? (
+        <Body muted>Hoy es día de descanso en tu rutina. Si quieres igual puedes entrenar.</Body>
+      ) : null}
+
+      {cardioToday.map((c) => (
+        <Card key={c.id} style={{ borderColor: brand.orange, borderStyle: 'dashed', borderWidth: 1.5 }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <View>
+              <Label>Cardio de hoy</Label>
+              <H2>{c.type} · {c.minutes} min</H2>
+            </View>
+            {cardioDone(c.id) ? (
+              <Pill label="Hecho" tone="orange" />
+            ) : (
+              <Button title="Hecho" kind="secondary" onPress={() => setState((s) => ({ cardioLog: [...s.cardioLog, { id: `${c.id}@${uid('cl')}`, date: Date.now(), type: c.type, minutes: c.minutes }] }))} />
+            )}
+          </Row>
+        </Card>
+      ))}
+
       {open ? (
         <Card style={{ borderColor: brand.aqua, borderWidth: 2 }}>
           <Label>Entrenamiento en curso</Label>
@@ -74,7 +102,7 @@ export default function Hoy() {
       ) : next ? (
         <Card>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Label>Hoy toca</Label>
+            <Label>{nextLabel}</Label>
             {pos ? (
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
                 Microciclo {pos.micro} de {pos.total} · sesión {pos.inMicro + 1} de {pos.perMicro}

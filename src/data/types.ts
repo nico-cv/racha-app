@@ -61,6 +61,12 @@ export type PlannedSession = {
   exercises: PrescribedExercise[];
 };
 
+export type CardioType = 'Caminata' | 'Trote' | 'Bicicleta' | 'Elíptica' | 'Remo' | 'Natación' | 'HIIT';
+
+// El cardio no cuenta como día de rutina. Puede ir el mismo día de una sesión o en un día de descanso.
+export type PlannedCardio = { id: string; day: number; type: CardioType; minutes: number };
+export type LoggedCardio = { id: string; date: number; type: CardioType; minutes: number };
+
 export type Week = { id: string; number: number; deload: boolean; sessions: PlannedSession[] };
 export type BlockType = 'acumulación' | 'intensificación' | 'realización' | 'descarga';
 export type Block = { id: string; type: BlockType; weeks: Week[] };
@@ -77,6 +83,7 @@ export type Program = {
   // Mesociclo = varios microciclos seguidos con un objetivo de fase.
   microcycles?: number;
   mesoGoal?: BlockType;
+  cardio?: PlannedCardio[];
 };
 
 export type LoggedSet = {
