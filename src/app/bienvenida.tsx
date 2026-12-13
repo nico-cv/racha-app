@@ -3,35 +3,38 @@ import { Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { RachaMark } from '../components/RachaMark';
 import { Body, Button, Chip, H1, Label, Row, Screen, Stepper, fmtKg } from '../components/ui';
-import { splitByDays } from '../catalog/templates';
-import { getState, setState, uid } from '../data/store';
+import { goals } from '../catalog/goals';
+import { setState, uid } from '../data/store';
 import type { Goal, Level } from '../data/types';
-import { createProgram } from '../domain/training';
-import { fonts, useTheme } from '../theme';
+import { brand, fonts, useTheme } from '../theme';
 
-const goals: Goal[] = ['Hipertrofia', 'Fuerza', 'Recomposición / pérdida de grasa', 'Resistencia muscular', 'Potencia / atlético', 'Salud general'];
-const levels: Level[] = ['principiante', 'intermedio', 'avanzado'];
+const levels: { id: Level; hint: string }[] = [
+  { id: 'principiante', hint: 'Menos de 1 año entrenando' },
+  { id: 'intermedio', hint: 'Entre 1 y 3 años' },
+  { id: 'avanzado', hint: 'Más de 3 años' },
+];
 
+// Formulario inicial en 3 pasos. Solo datos personales: la rutina se arma después.
 export default function Bienvenida() {
   const t = useTheme();
+  const [step, setStep] = useState(0);
   const [name, setName] = useState('');
-  const [goal, setGoal] = useState<Goal>('Hipertrofia');
-  const [level, setLevel] = useState<Level>('intermedio');
-  const [days, setDays] = useState(4);
+  const [level, setLevel] = useState<Level | null>(null);
+  const [goal, setGoal] = useState<Goal | null>(null);
   const [weight, setWeight] = useState(75);
   const [target, setTarget] = useState(75);
 
-  const start = () => {
+  const finish = () => {
     setState({
       profile: {
-        name: name.trim() || 'Atleta',
+        name: name.trim(),
         birthDate: null,
         sex: null,
         heightCm: null,
-        level,
-        goal,
+        level: level ?? 'intermedio',
+        goal: goal ?? 'Hipertrofia',
         secondaryGoal: null,
-        daysPerWeek: days,
+        daysPerWeek: 3,
         minutesPerSession: 60,
         equipment: 'gimnasio completo',
         injuries: [],
@@ -41,46 +44,77 @@ export default function Bienvenida() {
       },
       measurements: [{ id: uid('med'), date: Date.now(), weightKg: weight, bodyFatPct: null, method: 'manual' }],
     });
-    setState({ program: createProgram(getState(), days) });
     router.replace('/');
   };
 
+  const canNext = step === 0 ? !!name.trim() && !!level : step === 1 ? !!goal : true;
   const input = { fontFamily: fonts.bodyMedium, fontSize: 17, color: t.text, backgroundColor: t.surface, borderColor: t.line, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 52 };
 
   return (
     <Screen>
-      <RachaMark size={56} />
-      <H1>Empieza tu racha.</H1>
-      <Body muted>Unos datos para armar tu primera rutina. Todo se puede cambiar después.</Body>
-
-      <Label>Tu nombre</Label>
-      <TextInput value={name} onChangeText={setName} placeholder="Nombre" placeholderTextColor={t.pending} style={input} accessibilityLabel="Tu nombre" />
-
-      <Label>Objetivo principal</Label>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {goals.map((g) => <Chip key={g} label={g} selected={goal === g} onPress={() => setGoal(g)} />)}
-      </Row>
-      <Body muted style={{ fontSize: 13 }}>Queda como información: la app no cambia tus series ni reps según el objetivo.</Body>
-
-      <Label>Experiencia</Label>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {levels.map((l) => <Chip key={l} label={l[0].toUpperCase() + l.slice(1)} selected={level === l} onPress={() => setLevel(l)} />)}
+      <Row style={{ justifyContent: 'space-between' }}>
+        <RachaMark size={44} />
+        <Row style={{ gap: 6 }}>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={{ width: 26, height: 6, borderRadius: 3, backgroundColor: i <= step ? brand.aqua : t.line }} />
+          ))}
+        </Row>
       </Row>
 
-      <Label>Días por semana</Label>
-      <Row style={{ flexWrap: 'wrap' }}>
-        {[2, 3, 4, 5, 6].map((d) => <Chip key={d} label={String(d)} selected={days === d} onPress={() => setDays(d)} />)}
-      </Row>
-      <Body muted style={{ fontSize: 13 }}>Split sugerido: {splitByDays[days].label}</Body>
+      {step === 0 ? (
+        <>
+          <H1>Empieza tu racha.</H1>
+          <Body muted>Unos pocos datos tuyos. Todo se puede cambiar después en Perfil.</Body>
+          <Label>Tu nombre</Label>
+          <TextInput value={name} onChangeText={setName} placeholder="Nombre" placeholderTextColor={t.pending} style={input} accessibilityLabel="Tu nombre" autoFocus />
+          <Label>Experiencia</Label>
+          <View style={{ gap: 8 }}>
+            {levels.map((l) => (
+              <Option key={l.id} title={l.id[0].toUpperCase() + l.id.slice(1)} hint={l.hint} selected={level === l.id} onPress={() => setLevel(l.id)} />
+            ))}
+          </View>
+        </>
+      ) : step === 1 ? (
+        <>
+          <H1>¿Qué buscas?</H1>
+          <Label>Objetivo</Label>
+          <Row style={{ flexWrap: 'wrap' }}>
+            {goals.map((g) => <Chip key={g} label={g} selected={goal === g} onPress={() => setGoal(g)} />)}
+          </Row>
+        </>
+      ) : (
+        <>
+          <H1>Tu punto de partida.</H1>
+          <Body muted>Con esto medimos tu avance. Puedes anotar nuevas mediciones cuando quieras.</Body>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setWeight((w) => Math.max(30, w - 0.5))} onUp={() => setWeight((w) => w + 0.5)} />
+            <Stepper label="Peso objetivo (kg)" value={fmtKg(target)} onDown={() => setTarget((w) => Math.max(30, w - 0.5))} onUp={() => setTarget((w) => w + 0.5)} />
+          </View>
+        </>
+      )}
 
-      <Label>Medición inicial</Label>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setWeight((w) => Math.max(30, w - 0.5))} onUp={() => setWeight((w) => w + 0.5)} />
-        <Stepper label="Peso objetivo (kg)" value={fmtKg(target)} onDown={() => setTarget((w) => Math.max(30, w - 0.5))} onUp={() => setTarget((w) => w + 0.5)} />
+      <View style={{ gap: 6, marginTop: 8 }}>
+        <Button title={step < 2 ? 'Siguiente' : 'Listo'} disabled={!canNext} onPress={() => (step < 2 ? setStep(step + 1) : finish())} />
+        {step > 0 ? <Button title="Atrás" kind="ghost" onPress={() => setStep(step - 1)} /> : null}
       </View>
-
-      <Button title="Crear mi rutina" onPress={start} style={{ marginTop: 8 }} />
-      <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, textAlign: 'center' }}>Tus datos quedan solo en este teléfono.</Text>
+      {step === 2 ? <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, textAlign: 'center' }}>Tus datos quedan solo en este teléfono.</Text> : null}
     </Screen>
+  );
+}
+
+function Option({ title, hint, selected, onPress }: { title: string; hint: string; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <View>
+      <Text
+        accessibilityRole="radio"
+        accessibilityState={{ selected }}
+        onPress={onPress}
+        style={{ padding: 14, borderRadius: 14, borderWidth: selected ? 2 : 1, borderColor: selected ? t.currentBorder : t.line, backgroundColor: selected ? t.current : t.surface, fontFamily: fonts.bodySemi, fontSize: 16, color: t.text }}
+      >
+        {title}
+        <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.muted }}>{`  ·  ${hint}`}</Text>
+      </Text>
+    </View>
   );
 }

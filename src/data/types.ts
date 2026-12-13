@@ -72,6 +72,11 @@ export type Program = {
   startDate: number;
   priorityGroups: MuscleGroup[];
   blocks: Block[];
+  // Microciclo = una vuelta por todas las sesiones (no tiene que ser una semana corrida).
+  microGoal?: Goal;
+  // Mesociclo = varios microciclos seguidos con un objetivo de fase.
+  microcycles?: number;
+  mesoGoal?: BlockType;
 };
 
 export type LoggedSet = {

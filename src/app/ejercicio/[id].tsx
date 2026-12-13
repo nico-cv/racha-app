@@ -1,4 +1,4 @@
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { mainGroup } from '../../components/ExercisePicker';
@@ -7,6 +7,7 @@ import { exerciseById } from '../../catalog/exercises';
 import { setState, useStore } from '../../data/store';
 import { historyFor } from '../../domain/catalogView';
 import { brand, fonts, useTheme } from '../../theme';
+import { confirmAction } from '../../components/confirm';
 
 export default function EjercicioDetalle() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,7 +39,7 @@ export default function EjercicioDetalle() {
     });
 
   const removeCustom = () =>
-    Alert.alert('¿Borrar este ejercicio?', 'Se quita del catálogo. Las sesiones ya anotadas se mantienen.', [
+    confirmAction('¿Borrar este ejercicio?', 'Se quita del catálogo. Las sesiones ya anotadas se mantienen.', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Borrar',

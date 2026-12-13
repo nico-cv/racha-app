@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { getState, setState, useStore } from '../../data/store';
 import type { LoggedExercise, LoggedSession, LoggedSet } from '../../data/types';
 import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, trainedDays, weekSessions } from '../../domain/training';
 import { Theme, brand, fonts, useTheme } from '../../theme';
+import { confirmAction } from '../../components/confirm';
 
 export default function SesionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -83,7 +84,7 @@ export default function SesionScreen() {
   const finish = () => {
     const any = session.exercises.some((e) => e.sets.some((x) => x.doneAt));
     if (!any) {
-      Alert.alert('¿Descartar la sesión?', 'No marcaste ninguna serie como hecha.', [
+      confirmAction('¿Descartar la sesión?', 'No marcaste ninguna serie como hecha.', [
         { text: 'Seguir entrenando', style: 'cancel' },
         {
           text: 'Descartar',
@@ -122,8 +123,8 @@ export default function SesionScreen() {
       <View style={[st.root, { paddingTop: insets.top }]}>
         {header}
         <View style={{ padding: 20, gap: 12 }}>
-          <Text style={st.h1}>Sesión libre</Text>
-          <Body muted>Agrega el primer ejercicio para empezar a anotar.</Body>
+          <Text style={st.h1}>Entrenamiento</Text>
+          <Body muted>Agrega el primer ejercicio y anota tus series. Al terminar puedes guardarlo como rutina.</Body>
           <Button title="Agregar ejercicio" onPress={() => setPicker('add')} />
           <Button title="Terminar sesión" kind="ghost" onPress={finish} />
         </View>

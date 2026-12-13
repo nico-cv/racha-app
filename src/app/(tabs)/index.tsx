@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay } from '../../components/ui';
 import { getState, setState, useStore } from '../../data/store';
-import { findExercise, newLoggedSession, nextPlannedSession, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
+import { findExercise, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function Hoy() {
@@ -14,11 +14,11 @@ export default function Hoy() {
   const sessions = useStore((s) => s.sessions);
   const state = getState();
   const next = nextPlannedSession(state);
+  const pos = programPosition(state);
   const days = trainedDays(state);
   const open = sessions.find((s) => !s.finishedAt);
   const weekStart = startOfWeek();
   const doneThisWeek = sessions.filter((s) => s.finishedAt && s.startedAt >= weekStart).length;
-  const target = profile?.daysPerWeek ?? weekSessions(program).length;
   const last = [...sessions].filter((s) => s.finishedAt).sort((a, b) => b.startedAt - a.startedAt)[0];
 
   const start = (plannedId: string | null) => {
@@ -52,7 +52,7 @@ export default function Hoy() {
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Esta semana</Label>
-          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>{doneThisWeek} de {target} sesiones</Text>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>{doneThisWeek} {doneThisWeek === 1 ? 'entrenamiento' : 'entrenamientos'}</Text>
         </Row>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {weekDays.map((d, i) => (
@@ -66,14 +66,21 @@ export default function Hoy() {
 
       {open ? (
         <Card style={{ borderColor: brand.aqua, borderWidth: 2 }}>
-          <Label>Sesión en curso</Label>
+          <Label>Entrenamiento en curso</Label>
           <H2>{open.name}</H2>
           <Body muted>Empezaste {fmtDay(open.startedAt)}. Puedes seguir donde quedaste.</Body>
-          <Button title="Continuar sesión" onPress={() => router.push(`/sesion/${open.id}`)} />
+          <Button title="Continuar" onPress={() => router.push(`/sesion/${open.id}`)} />
         </Card>
       ) : next ? (
         <Card>
-          <Label>Hoy toca</Label>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Label>Hoy toca</Label>
+            {pos ? (
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
+                Microciclo {pos.micro} de {pos.total} · sesión {pos.inMicro + 1} de {pos.perMicro}
+              </Text>
+            ) : null}
+          </Row>
           <H2>{next.name}</H2>
           <View style={{ gap: 4 }}>
             {next.exercises.map((pe) => {
@@ -89,23 +96,29 @@ export default function Hoy() {
             })}
           </View>
           <Button title="Empezar sesión" onPress={() => start(next.id)} style={{ marginTop: 6 }} />
+          {pos?.finished ? <Body muted style={{ fontSize: 13 }}>Terminaste el mesociclo. Puedes seguir con esta rutina o crear el siguiente.</Body> : null}
         </Card>
       ) : (
-        <Card>
-          <H2>Sin rutina todavía</H2>
-          <Body muted>Arma tu rutina en la pestaña Rutina.</Body>
-          <Button title="Ir a Rutina" kind="secondary" onPress={() => router.push('/rutina')} />
-        </Card>
+        <View style={{ gap: 12 }}>
+          <Card onPress={() => start(null)} accessibilityLabel="Empezar entrenamiento" style={{ backgroundColor: brand.aqua, borderColor: brand.aqua }}>
+            <Text style={{ fontFamily: fonts.display, fontSize: 24, color: brand.ink }}>Empezar entrenamiento</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 14, color: brand.ink }}>Anota ejercicios y series sobre la marcha. Al terminar puedes guardarlo como rutina.</Text>
+          </Card>
+          <Card onPress={() => router.push('/crear-rutina')} accessibilityLabel="Crear rutina">
+            <H2>Crear rutina</H2>
+            <Body muted>Define tu microciclo (días, músculos prioritarios, objetivo) y tu mesociclo.</Body>
+          </Card>
+        </View>
       )}
 
-      {weekSessions(program).length > 1 && !open ? (
+      {next && !open ? (
         <View style={{ gap: 8 }}>
-          <Label>Otra sesión</Label>
+          <Label>Otra opción</Label>
           <Row style={{ flexWrap: 'wrap' }}>
-            {weekSessions(program).filter((x) => x.id !== next?.id).map((x) => (
+            {weekSessions(program).filter((x) => x.id !== next.id).map((x) => (
               <Button key={x.id} title={x.name} kind="secondary" onPress={() => start(x.id)} style={{ minHeight: 44 }} />
             ))}
-            <Button title="Sesión libre" kind="ghost" onPress={() => start(null)} />
+            <Button title="Entrenamiento libre" kind="ghost" onPress={() => start(null)} />
           </Row>
         </View>
       ) : null}

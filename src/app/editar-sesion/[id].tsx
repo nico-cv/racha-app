@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { Body, Button, Card, Chip, Label, Row, Screen, Stepper, fmtKg } from '../../components/ui';
@@ -10,6 +10,7 @@ import { getState, useStore } from '../../data/store';
 import type { PrescribedExercise, PrescribedSet } from '../../data/types';
 import { findExercise, plannedSessionVolume, prescribe, weekSessions } from '../../domain/training';
 import { fonts, useTheme } from '../../theme';
+import { confirmAction } from '../../components/confirm';
 
 const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -54,7 +55,7 @@ export default function EditarSesion() {
   };
 
   const remove = () =>
-    Alert.alert(`¿Borrar ${ses.name}?`, 'Se quita de la rutina. Las sesiones ya anotadas se mantienen.', [
+    confirmAction(`¿Borrar ${ses.name}?`, 'Se quita de la rutina. Las sesiones ya anotadas se mantienen.', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Borrar',

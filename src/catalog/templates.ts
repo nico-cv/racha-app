@@ -19,9 +19,11 @@ export const templates: Template[] = [
 
 // Split sugerido según días por semana (documento de parámetros).
 export const splitByDays: Record<number, { label: string; templateIds: string[] }> = {
+  1: { label: 'Cuerpo completo', templateIds: ['full-a'] },
   2: { label: 'Cuerpo completo A/B', templateIds: ['full-a', 'full-b'] },
   3: { label: 'Cuerpo completo A/B/C', templateIds: ['full-a', 'full-b', 'full-c'] },
   4: { label: 'Torso / Pierna ×2', templateIds: ['torso-a', 'pierna-a', 'torso-b', 'pierna-b'] },
   5: { label: 'Torso / Pierna + Empuje / Tirón / Pierna', templateIds: ['torso-a', 'pierna-a', 'empuje', 'tiron', 'pierna-b'] },
   6: { label: 'Empuje / Tirón / Pierna ×2', templateIds: ['empuje', 'tiron', 'piernas', 'empuje', 'tiron', 'pierna-b'] },
+  7: { label: 'Empuje / Tirón / Pierna + Torso / Pierna + Hombros y brazos', templateIds: ['empuje', 'tiron', 'piernas', 'torso-b', 'pierna-a', 'hombros', 'brazos'] },
 };

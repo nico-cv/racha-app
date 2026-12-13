@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useFonts, Archivo_700Bold, Archivo_800ExtraBold } from '@expo-google-fonts/archivo';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { ConfirmHost } from '../components/confirm';
 import { fonts, useTheme } from '../theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -35,9 +36,11 @@ export default function RootLayout() {
         <Stack.Screen name="sesion/[id]" options={{ headerShown: false, presentation: 'fullScreenModal', gestureEnabled: false }} />
         <Stack.Screen name="resumen/[id]" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="ejercicio/[id]" options={{ title: "" }} />
+        <Stack.Screen name="crear-rutina" options={{ title: "Crear rutina" }} />
         <Stack.Screen name="ejercicio/nuevo" options={{ title: "Nuevo ejercicio" }} />
         <Stack.Screen name="editar-sesion/[id]" options={{ title: "Editar sesión" }} />
       </Stack>
+      <ConfirmHost />
     </>
   );
 }

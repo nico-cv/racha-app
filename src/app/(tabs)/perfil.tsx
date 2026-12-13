@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { Body, Button, Card, Chip, H1, Label, Row, Screen, Stepper, fmtDay, fmtKg } from '../../components/ui';
 import { setState, uid, useStore } from '../../data/store';
 import type { Goal, Level, Measurement, Profile } from '../../data/types';
 import { fonts, useTheme } from '../../theme';
+import { confirmAction } from '../../components/confirm';
 
 const goals: Goal[] = ['Hipertrofia', 'Fuerza', 'Recomposición / pérdida de grasa', 'Resistencia muscular', 'Potencia / atlético', 'Salud general'];
 const levels: Level[] = ['principiante', 'intermedio', 'avanzado'];
@@ -32,7 +33,7 @@ export default function Perfil() {
   };
 
   const removeMeasurement = (m: Measurement) =>
-    Alert.alert('¿Borrar esta medición?', `${fmtKg(m.weightKg)} kg del ${fmtDay(m.date)}`, [
+    confirmAction('¿Borrar esta medición?', `${fmtKg(m.weightKg)} kg del ${fmtDay(m.date)}`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Borrar', style: 'destructive', onPress: () => setState((s) => ({ measurements: s.measurements.filter((x) => x.id !== m.id) })) },
     ]);
@@ -114,7 +115,6 @@ export default function Perfil() {
         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Equipo disponible</Text>
         <Row style={{ flexWrap: 'wrap' }}>{equipments.map((x) => <Chip key={x} label={x} selected={profile.equipment === x} onPress={() => set({ equipment: x })} />)}</Row>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stepper label="Días por semana" value={String(profile.daysPerWeek)} onDown={() => set({ daysPerWeek: Math.max(1, profile.daysPerWeek - 1) })} onUp={() => set({ daysPerWeek: Math.min(7, profile.daysPerWeek + 1) })} />
           <Stepper label="Minutos por sesión" value={String(profile.minutesPerSession)} onDown={() => set({ minutesPerSession: Math.max(20, profile.minutesPerSession - 5) })} onUp={() => set({ minutesPerSession: profile.minutesPerSession + 5 })} />
         </View>
       </Card>

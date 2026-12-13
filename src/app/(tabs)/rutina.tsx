@@ -1,15 +1,15 @@
 import { useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Body, Button, Card, Chip, H1, H2, Label, Pill, Row, Screen, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
 import { muscleGroups, MuscleGroup } from '../../catalog/muscles';
-import { splitByDays, templates } from '../../catalog/templates';
+import { templates } from '../../catalog/templates';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { PlannedSession } from '../../data/types';
 import { updateWeekSessions } from '../../data/program';
-import { createProgram, findExercise, plannedWeekVolume, sessionFromTemplate, weekSessions } from '../../domain/training';
-import { fonts, useTheme } from '../../theme';
+import { createProgram, findExercise, plannedWeekVolume, programPosition, sessionFromTemplate, weekSessions } from '../../domain/training';
+import { brand, fonts, useTheme } from '../../theme';
 
 const dayNames = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -19,18 +19,18 @@ export default function Rutina() {
   const custom = useStore((s) => s.customExercises);
   const factors = useStore((s) => s.personalFactors);
   const [showTemplates, setShowTemplates] = useState(false);
-  const [showSplits, setShowSplits] = useState(false);
   void custom;
   void factors;
 
   const sessions = weekSessions(program);
   const volume = plannedWeekVolume(getState());
   const priority = program?.priorityGroups ?? [];
+  const pos = programPosition(getState());
 
   const togglePriority = (g: MuscleGroup) =>
     setState((s) =>
       s.program
-        ? { program: { ...s.program, priorityGroups: s.program.priorityGroups.includes(g) ? s.program.priorityGroups.filter((x) => x !== g) : [...s.program.priorityGroups, g] } }
+        ? { program: { ...s.program, priorityGroups: s.program.priorityGroups.includes(g) ? s.program.priorityGroups.filter((x) => x !== g) : s.program.priorityGroups.length >= 3 ? s.program.priorityGroups : [...s.program.priorityGroups, g] } }
         : {},
     );
 
@@ -43,26 +43,37 @@ export default function Rutina() {
     router.push(`/editar-sesion/${ses.id}`);
   };
 
-  const remake = (days: number) =>
-    Alert.alert('¿Rehacer la rutina?', `Se reemplazan tus sesiones por el split "${splitByDays[days].label}". Tu historial no se toca.`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Rehacer',
-        style: 'destructive',
-        onPress: () => {
-          setState((s) => ({ program: { ...createProgram(s, days), priorityGroups: s.program?.priorityGroups ?? [] } }));
-          setShowSplits(false);
-        },
-      },
-    ]);
-
   const sorted = [...sessions].sort((a, b) => (a.day ?? 9) - (b.day ?? 9));
   const lows = volume.filter((g) => priority.includes(g.group) && g.total < 8);
 
   return (
     <Screen>
       <H1>Rutina</H1>
-      <Body muted>{program ? program.name : 'Sin rutina'} · {sessions.length} sesiones por semana</Body>
+      {!program ? (
+        <Card>
+          <H2>Todavía no tienes rutina</H2>
+          <Body muted>Créala definiendo tu microciclo y mesociclo, o entrena libre y al terminar guárdalo como rutina.</Body>
+          <Button title="Crear rutina" onPress={() => router.push('/crear-rutina')} />
+        </Card>
+      ) : (
+        <Card>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Label>Mesociclo{program.mesoGoal ? ` · ${program.mesoGoal}` : ''}</Label>
+            {pos ? <Pill label={`Micro ${pos.micro} de ${pos.total}`} tone="aqua" /> : null}
+          </Row>
+          <Body>
+            Microciclo de {sessions.length} {sessions.length === 1 ? 'sesión' : 'sesiones'}
+            {program.microGoal ? ` · ${program.microGoal}` : ''}
+          </Body>
+          {pos ? (
+            <View style={{ flexDirection: 'row', gap: 4 }}>
+              {Array.from({ length: pos.total }, (_, i) => (
+                <View key={i} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < pos.micro - 1 || pos.finished ? brand.aqua : i === pos.micro - 1 ? brand.orange : t.line }} />
+              ))}
+            </View>
+          ) : null}
+        </Card>
+      )}
 
       {sorted.map((ses) => {
         const sets = ses.exercises.reduce((n, pe) => n + pe.sets.filter((x) => x.type === 'efectiva').length, 0);
@@ -94,42 +105,34 @@ export default function Rutina() {
         <Button title="+ Agregar sesión" kind="secondary" onPress={() => setShowTemplates(true)} />
       )}
 
+      {program ? (
+      <>
       <Card>
         <Label>Músculos prioritarios</Label>
-        <Body muted style={{ fontSize: 13 }}>Marca los grupos que quieres desarrollar más. Te avisamos si les falta volumen.</Body>
+        <Body muted style={{ fontSize: 13 }}>Hasta 3 grupos que quieres desarrollar más. Te avisamos si les falta volumen.</Body>
         <Row style={{ flexWrap: 'wrap' }}>
           {muscleGroups.map((g) => <Chip key={g} label={g} selected={priority.includes(g)} onPress={() => togglePriority(g)} />)}
         </Row>
         {lows.length ? (
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>
-            Prioridad con poco volumen: {lows.map((g) => `${g.group} (${fmtKg(g.total)})`).join(', ')}. Para crecer conviene 8 o más series por semana.
+            Prioridad con poco volumen: {lows.map((g) => `${g.group} (${fmtKg(g.total)})`).join(', ')}. Para crecer conviene 8 o más series por microciclo.
           </Text>
         ) : null}
       </Card>
 
       <Card>
-        <Label>Volumen planificado por semana</Label>
+        <Label>Volumen planificado por microciclo</Label>
         <Body muted style={{ fontSize: 13 }}>Series efectivas por grupo. Los secundarios suman según su factor; las de aproximación no cuentan.</Body>
         <VolumeList data={volume} priority={priority} />
       </Card>
+      </>
+      ) : null}
 
-      {showSplits ? (
-        <Card>
-          <Label>Rehacer con split sugerido</Label>
-          {[2, 3, 4, 5, 6].map((d) => (
-            <Pressable key={d} accessibilityRole="button" onPress={() => remake(d)} style={{ paddingVertical: 8 }}>
-              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>{d} días · {splitByDays[d].label}</Text>
-            </Pressable>
-          ))}
-          <Button title="Cancelar" kind="ghost" onPress={() => setShowSplits(false)} />
-        </Card>
-      ) : (
-        <View style={{ alignItems: 'center' }}>
-          <Pressable accessibilityRole="button" onPress={() => setShowSplits(true)} style={{ padding: 8 }}>
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.muted, textDecorationLine: 'underline' }}>Rehacer rutina con un split sugerido</Text>
-          </Pressable>
-        </View>
-      )}
+      <View style={{ alignItems: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/crear-rutina')} style={{ padding: 8 }}>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.muted, textDecorationLine: 'underline' }}>Crear rutina nueva (microciclo y mesociclo)</Text>
+        </Pressable>
+      </View>
     </Screen>
   );
 }

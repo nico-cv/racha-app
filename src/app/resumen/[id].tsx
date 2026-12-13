@@ -1,15 +1,20 @@
+import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { getState, setState, useStore } from '../../data/store';
-import { findExercise, sessionStats, sessionVolume, trainedDays } from '../../domain/training';
+import { createProgram, findExercise, plannedFromLogged, sessionStats, sessionVolume, trainedDays } from '../../domain/training';
+import { updateWeekSessions } from '../../data/program';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function Resumen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
+  const [register, setRegister] = useState(false);
+  const [repeat, setRepeat] = useState(false);
+  const [routineName, setRoutineName] = useState('');
 
   if (!session) {
     return (
@@ -28,6 +33,22 @@ export default function Resumen() {
     setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, ...p } : x)) }));
 
   const big = { fontFamily: fonts.display, fontSize: 30, color: t.text };
+
+  const done = () => {
+    if (register && !session.plannedSessionId) {
+      const day = repeat ? (new Date(session.startedAt).getDay() + 6) % 7 : null;
+      const ps = plannedFromLogged(session, routineName.trim() || session.name, day);
+      if (!getState().program) {
+        setState((st) => {
+          const base = createProgram(st, 1);
+          return { program: { ...base, name: 'Mi rutina', microcycles: 4, mesoGoal: 'acumulación', microGoal: st.profile?.goal ?? 'Hipertrofia', blocks: [{ ...base.blocks[0], weeks: [{ ...base.blocks[0].weeks[0], sessions: [ps] }] }] } };
+        });
+      } else updateWeekSessions((l) => [...l, ps]);
+      setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, plannedSessionId: ps.id, name: ps.name } : x)) }));
+    }
+    if (router.canDismiss()) router.dismissAll();
+    else router.replace('/');
+  };
 
   return (
     <Screen>
@@ -109,7 +130,42 @@ export default function Resumen() {
         />
       </Card>
 
-      <Button title="Listo" onPress={() => (router.canDismiss() ? router.dismissAll() : router.replace('/'))} />
+      {!session.plannedSessionId ? (
+        <Card>
+          <Label>¿Lo guardas como rutina?</Label>
+          <Check label="Registrar rutina" hint="Queda como sesión en tu rutina, con estos ejercicios y series." checked={register} onPress={() => { setRegister(!register); if (register) setRepeat(false); }} />
+          <Check label="Repetir cada semana" hint={`Te la propone cada ${weekdayName(session.startedAt)}.`} checked={repeat} onPress={() => { setRepeat(!repeat); if (!repeat) setRegister(true); }} />
+          {register ? (
+            <TextInput
+              value={routineName}
+              onChangeText={setRoutineName}
+              placeholder="Nombre (ej: Torso, Pierna, Empuje)"
+              placeholderTextColor={t.pending}
+              accessibilityLabel="Nombre de la rutina"
+              style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color: t.text, borderWidth: 1, borderColor: t.line, borderRadius: 12, paddingHorizontal: 12, height: 48 }}
+            />
+          ) : null}
+        </Card>
+      ) : null}
+
+      <Button title="Listo" onPress={done} />
     </Screen>
+  );
+}
+
+const weekdayName = (t: number) => ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][new Date(t).getDay()];
+
+function Check({ label, hint, checked, onPress }: { label: string; hint: string; checked: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked }} onPress={onPress} style={{ flexDirection: 'row', gap: 12, alignItems: 'center', paddingVertical: 6 }}>
+      <View style={{ width: 26, height: 26, borderRadius: 7, borderWidth: 2, borderColor: checked ? brand.aqua : t.pending, backgroundColor: checked ? brand.aqua : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+        {checked ? <Text style={{ fontFamily: fonts.bodyBold, fontSize: 15, color: brand.ink }}>✓</Text> : null}
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>{label}</Text>
+        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>{hint}</Text>
+      </View>
+    </Pressable>
   );
 }

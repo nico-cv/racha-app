@@ -2,7 +2,7 @@ import { exercises as baseExercises, Exercise } from '../catalog/exercises';
 import { muscleById, MuscleGroup, muscleGroups } from '../catalog/muscles';
 import { splitByDays, templates } from '../catalog/templates';
 import { AppState, uid } from '../data/store';
-import type { LoggedSession, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
+import type { BlockType, Goal, LoggedSession, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
 
 export function allExercises(s: AppState): Exercise[] {
   return [...baseExercises, ...s.customExercises];
@@ -49,7 +49,7 @@ export function sessionFromTemplate(s: AppState, templateId: string, name?: stri
 }
 
 export function createProgram(s: AppState, days: number): Program {
-  const split = splitByDays[Math.min(6, Math.max(2, days))];
+  const split = splitByDays[Math.min(7, Math.max(1, days))];
   const sessions = split.templateIds.map((tid, i) => {
     const base = sessionFromTemplate(s, tid);
     const repeated = split.templateIds.indexOf(tid) !== i;
@@ -73,6 +73,11 @@ export function weekSessions(p: Program | null): PlannedSession[] {
 export function nextPlannedSession(s: AppState): PlannedSession | null {
   const list = weekSessions(s.program);
   if (!list.length) return null;
+  // Si una sesión tiene asignado el día de hoy y no se ha hecho hoy, va primero.
+  const today = (new Date().getDay() + 6) % 7;
+  const doneToday = new Set(s.sessions.filter((x) => x.finishedAt && new Date(x.startedAt).toDateString() === new Date().toDateString()).map((x) => x.plannedSessionId));
+  const fixed = list.find((x) => x.day === today && !doneToday.has(x.id));
+  if (fixed) return fixed;
   const last = [...s.sessions].filter((x) => x.finishedAt && x.plannedSessionId).sort((a, b) => b.startedAt - a.startedAt)[0];
   const i = last ? list.findIndex((x) => x.id === last.plannedSessionId) : -1;
   return list[(i + 1) % list.length];
@@ -198,7 +203,7 @@ export function newLoggedSession(s: AppState, planned: PlannedSession | null): L
   return {
     id,
     plannedSessionId: planned?.id ?? null,
-    name: planned?.name ?? 'Sesión libre',
+    name: planned?.name ?? 'Entrenamiento',
     startedAt: Date.now(),
     finishedAt: null,
     rating: null,
@@ -262,4 +267,81 @@ export function sessionStats(s: AppState, ses: LoggedSession) {
 
 export function plannedSessionVolume(s: AppState, ps: PlannedSession): GroupVolume[] {
   return volumeFrom(s, ps.exercises.map((pe) => ({ exerciseId: pe.exerciseId, effectiveSets: pe.sets.filter((x) => x.type === 'efectiva').length })));
+}
+
+// ——— Programa: microciclo y mesociclo ———
+export function mainGroupOf(ex: Exercise): MuscleGroup | undefined {
+  const m = ex.muscles.find((x) => x.role === 'principal');
+  return m ? muscleById[m.muscle]?.group : undefined;
+}
+
+export type ProgramPlan = {
+  days: number;
+  priorityGroups: MuscleGroup[];
+  microGoal: Goal;
+  microcycles: number;
+  mesoGoal: BlockType;
+};
+
+// Arma el microciclo con el split sugerido y suma ejercicios a los músculos prioritarios hasta ~10 series directas.
+export function createProgramFromPlan(s: AppState, plan: ProgramPlan): Program {
+  const base = createProgram(s, plan.days);
+  let sessions = base.blocks[0].weeks[0].sessions;
+  const directFor = (g: MuscleGroup) =>
+    sessions.reduce(
+      (n, ps) => n + ps.exercises.filter((pe) => { const ex = findExercise(s, pe.exerciseId); return ex && mainGroupOf(ex) === g; }).reduce((k, pe) => k + pe.sets.filter((x) => x.type === 'efectiva').length, 0),
+      0,
+    );
+  for (const g of plan.priorityGroups) {
+    const candidates = allExercises(s)
+      .filter((e) => mainGroupOf(e) === g)
+      .sort((a, b) => Number(a.kind === 'compuesto') - Number(b.kind === 'compuesto'));
+    let guard = 0;
+    while (directFor(g) < 10 && guard++ < 4 && candidates.length) {
+      const used = new Set(sessions.flatMap((ps) => ps.exercises.map((pe) => pe.exerciseId)));
+      const ex = candidates.find((c) => !used.has(c.id)) ?? candidates[guard % candidates.length];
+      const target = [...sessions].filter((ps) => !ps.exercises.some((pe) => pe.exerciseId === ex.id)).sort((a, b) => a.exercises.length - b.exercises.length)[0];
+      if (!target) break;
+      sessions = sessions.map((ps) => (ps.id === target.id ? { ...ps, exercises: [...ps.exercises, prescribe(ex)] } : ps));
+    }
+  }
+  return {
+    ...base,
+    name: `${plan.microGoal} · ${plan.days} ${plan.days === 1 ? 'día' : 'días'}`,
+    goal: plan.microGoal,
+    microGoal: plan.microGoal,
+    microcycles: plan.microcycles,
+    mesoGoal: plan.mesoGoal,
+    priorityGroups: plan.priorityGroups,
+    blocks: [{ ...base.blocks[0], type: plan.mesoGoal, weeks: [{ ...base.blocks[0].weeks[0], sessions }] }],
+  };
+}
+
+// En qué microciclo vas: sesiones de la rutina terminadas desde que empezó, divididas por sesiones del microciclo.
+export function programPosition(s: AppState) {
+  const list = weekSessions(s.program);
+  if (!s.program || !list.length) return null;
+  const ids = new Set(list.map((x) => x.id));
+  const done = s.sessions.filter((x) => x.finishedAt && x.plannedSessionId && ids.has(x.plannedSessionId) && x.startedAt >= s.program!.startDate).length;
+  const total = s.program.microcycles ?? 4;
+  const micro = Math.floor(done / list.length) + 1;
+  return { micro: Math.min(micro, total), total, inMicro: done % list.length, perMicro: list.length, finished: micro > total };
+}
+
+// Convierte una sesión anotada en una sesión de la rutina (para "Registrar rutina").
+export function plannedFromLogged(ses: LoggedSession, name: string, day: number | null): PlannedSession {
+  return {
+    id: uid('ps'),
+    name,
+    day,
+    exercises: ses.exercises
+      .filter((e) => e.sets.some((x) => x.doneAt))
+      .map((e) => ({
+        id: uid('pe'),
+        exerciseId: e.exerciseId,
+        sets: e.sets
+          .filter((x) => x.doneAt)
+          .map((x) => ({ type: x.type, repsMin: Math.max(1, x.reps - 2), repsMax: x.reps, kg: x.kg || null, rir: x.rir, restSec: 120 })),
+      })),
+  };
 }
