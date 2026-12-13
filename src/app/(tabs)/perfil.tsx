@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Body, Button, Card, Chip, H1, Label, Row, Screen, Stepper, fmtDay, fmtKg } from '../../components/ui';
-import { setState, uid, useStore } from '../../data/store';
+import { resetState, setState, uid, useStore } from '../../data/store';
+import { router } from 'expo-router';
 import type { Goal, Level, Measurement, Profile } from '../../data/types';
 import { fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
@@ -126,6 +127,16 @@ export default function Perfil() {
       </Card>
 
       <Body muted style={{ fontSize: 12, textAlign: 'center' }}>Tus datos se guardan solo en este teléfono. Racha · EST. 2026</Body>
+      <Button
+        title="Borrar todos mis datos"
+        kind="ghost"
+        onPress={() =>
+          confirmAction('¿Borrar todos tus datos?', 'Se borran perfil, rutina, historial y mediciones de este teléfono. No se puede deshacer.', [
+            { text: 'Cancelar', style: 'cancel' },
+            { text: 'Borrar todo', style: 'destructive', onPress: () => { resetState(); router.replace('/bienvenida'); } },
+          ])
+        }
+      />
     </Screen>
   );
 }
