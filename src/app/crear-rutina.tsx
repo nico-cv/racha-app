@@ -25,7 +25,7 @@ const phases: { id: BlockType; hint: string }[] = [
   { id: 'descarga', hint: 'Bajar el volumen para recuperar.' },
 ];
 
-type Slot = { id: string; day: number; block?: number; templateId: string };
+type Slot = { id: string; day: number; block?: number; order?: number; templateId: string };
 
 export default function CrearRutina() {
   const t = useTheme();
@@ -53,8 +53,8 @@ export default function CrearRutina() {
   }, [slots, priority]);
 
   const items: CalItem[] = [
-    ...slots.map((sl) => ({ id: sl.id, day: sl.day, block: sl.block, label: palette.find((p) => p.key === sl.templateId || p.key === `t:${sl.templateId}`)?.label ?? labelForTemplate(sl.templateId), kind: 'session' as const })),
-    ...cardio.map((c) => ({ id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
+    ...slots.map((sl) => ({ id: sl.id, day: sl.day, block: sl.block, order: sl.order, label: palette.find((p) => p.key === sl.templateId || p.key === `t:${sl.templateId}`)?.label ?? labelForTemplate(sl.templateId), kind: 'session' as const })),
+    ...cardio.map((c) => ({ id: c.id, day: c.day, block: c.block, order: c.order, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
   ];
 
   const onDropOption = (day: number, o: PaletteOption, block: number) => {
@@ -64,6 +64,11 @@ export default function CrearRutina() {
   const onMoveItem = (it: CalItem, day: number, block: number) => {
     if (it.kind === 'session') setSlots((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
     else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
+  };
+  const onReorder = (ids: string[]) => {
+    const pos = (id: string) => ids.indexOf(id);
+    setSlots((l) => l.map((x) => (pos(x.id) >= 0 ? { ...x, order: pos(x.id) } : x)));
+    setCardio((l) => l.map((x) => (pos(x.id) >= 0 ? { ...x, order: pos(x.id) } : x)));
   };
   const onRemoveItem = (it: CalItem) => {
     if (it.kind === 'session') setSlots((l) => l.filter((x) => x.id !== it.id));
@@ -120,7 +125,7 @@ export default function CrearRutina() {
             ))}
           </Row>
           <LayoutToggle value={layout} onChange={setLayout} />
-          <WeekCalendar layout={layout} items={items} palette={palette} onDropOption={onDropOption} onMoveItem={onMoveItem} onRemoveItem={onRemoveItem} onPressItem={onPressItem} onDragging={setDragging} />
+          <WeekCalendar layout={layout} items={items} palette={palette} onDropOption={onDropOption} onMoveItem={onMoveItem} onReorder={onReorder} onRemoveItem={onRemoveItem} onPressItem={onPressItem} onDragging={setDragging} />
           <Body muted style={{ fontSize: 13 }}>
             {trainingDays} {trainingDays === 1 ? 'día' : 'días'} de rutina · {slots.length} {slots.length === 1 ? 'sesión' : 'sesiones'}
             {cardio.length ? ` · ${cardio.length} de cardio (no cuentan como día de rutina; toca para cambiar los minutos)` : ''}

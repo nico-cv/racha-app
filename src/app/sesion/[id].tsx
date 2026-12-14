@@ -153,7 +153,16 @@ export default function SesionScreen() {
   const markDone = (i: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     updateSet(i, { doneAt: Date.now() });
-    setRest({ at: Date.now(), ex: idx, set: i });
+  };
+  // Descanso en dos toques: "Comenzar descanso" inicia el reloj y "Parar descanso" lo guarda.
+  const startRest = (i: number) => setRest({ at: Date.now(), ex: idx, set: i });
+  const stopRest = () => {
+    if (!rest) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const secs = Math.round((Date.now() - rest.at) / 1000);
+    if (rest.ex === idx) updateSet(rest.set, { restSec: secs });
+    else patchExercise(rest.ex, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === rest.set ? { ...x, restSec: secs } : x)) }));
+    setRest(null);
   };
   const toggleDone = (i: number) => {
     if (log.sets[i].doneAt) {
@@ -192,6 +201,8 @@ export default function SesionScreen() {
     ? `${workPlan.length} × ${workPlan[0].repsMin}–${workPlan[0].repsMax} · RIR ${workPlan[0].rir} · ${restSec} s`
     : `${restSec} s descanso`;
 
+  // Serie hecha cuyo descanso aún no se toma (y la siguiente sigue pendiente).
+  const restDue = next > 0 && log.sets[next - 1].doneAt && log.sets[next - 1].restSec == null ? next - 1 : -1;
   const exTonnage = log.sets.filter((x) => x.doneAt && x.type === 'efectiva').reduce((n, x) => n + tonnageKg(ex, x.kg, x.reps, bw), 0);
   let workN = 0;
 
@@ -259,15 +270,17 @@ export default function SesionScreen() {
                     {x.doneAt ? <Text style={st.checkMark}>✓</Text> : null}
                   </Pressable>
                 </View>
-                {resting !== null && i < log.sets.length - 1 ? (
-                  <View style={st.restLine} accessibilityLabel={`Descanso ${fmtClock(resting)} de ${fmtClock(restSec)}`}>
-                    <Text style={[st.restText, resting >= restSec && { color: brand.aquaStrong }]}>
-                      {resting >= restSec ? 'Descanso cumplido' : 'Descanso'} {fmtClock(resting)} / {fmtClock(restSec)}
-                    </Text>
-                    <View style={st.bar}>
-                      <View style={[st.barFill, { width: `${Math.min(1, resting / restSec) * 100}%` }]} />
-                    </View>
-                  </View>
+                {i < log.sets.length - 1 ? (
+                  <RestRow
+                    t={t}
+                    target={restSec}
+                    running={resting}
+                    taken={x.restSec ?? null}
+                    canStart={!!x.doneAt && !log.sets[i + 1].doneAt && !rest}
+                    nextPending={!log.sets[i + 1].doneAt}
+                    onStart={() => startRest(i)}
+                    onStop={stopRest}
+                  />
                 ) : null}
               </View>
             );
@@ -311,9 +324,17 @@ export default function SesionScreen() {
       </ScrollView>
 
       <View style={[st.bottom, { paddingBottom: 16 + insets.bottom }]}>
-        {next >= 0 ? (
+        {rest ? (
+          <Pressable accessibilityRole="button" onPress={stopRest} style={({ pressed }) => [st.secondary, pressed && { opacity: 0.85 }]}>
+            <Text style={st.secondaryText}>Parar descanso · {fmtClock(Math.floor((now - rest.at) / 1000))}</Text>
+          </Pressable>
+        ) : restDue >= 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => startRest(restDue)} style={({ pressed }) => [st.secondary, pressed && { opacity: 0.85 }]}>
+            <Text style={st.secondaryText}>Comenzar descanso</Text>
+          </Pressable>
+        ) : next >= 0 ? (
           <Pressable accessibilityRole="button" onPress={() => markDone(next)} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
-            <Text style={st.primaryText}>{log.sets[next].type === 'aprox' ? 'Aproximación hecha' : `Serie ${log.sets.slice(0, next + 1).filter((x) => x.type !== 'aprox').length} hecha`} · iniciar descanso</Text>
+            <Text style={st.primaryText}>{log.sets[next].type === 'aprox' ? 'Aproximación hecha' : `Serie ${log.sets.slice(0, next + 1).filter((x) => x.type !== 'aprox').length} hecha`}</Text>
           </Pressable>
         ) : isLast ? (
           <Pressable accessibilityRole="button" onPress={finish} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
@@ -340,6 +361,49 @@ export default function SesionScreen() {
         onClose={() => setPicker(null)}
         onPick={onPick}
       />
+    </View>
+  );
+}
+
+function RestRow({ t, target, running, taken, canStart, nextPending, onStart, onStop }: { t: Theme; target: number; running: number | null; taken: number | null; canStart: boolean; nextPending: boolean; onStart: () => void; onStop: () => void }) {
+  const st = styles(t);
+  if (running !== null) {
+    const over = running >= target;
+    return (
+      <View style={st.restLine} accessibilityLabel={`Descanso ${fmtClock(running)} de ${fmtClock(target)}`}>
+        <View style={st.rowBetween}>
+          <Text style={[st.restText, over && { color: brand.aquaStrong }]}>{over ? 'Descanso cumplido' : 'Descansando'} {fmtClock(running)} / {fmtClock(target)}</Text>
+          <Pressable accessibilityRole="button" onPress={onStop} hitSlop={6} style={st.restBtn}>
+            <Text style={st.restBtnText}>Parar descanso</Text>
+          </Pressable>
+        </View>
+        <View style={st.bar}>
+          <View style={[st.barFill, { width: `${Math.min(1, running / target) * 100}%` }]} />
+        </View>
+      </View>
+    );
+  }
+  if (taken !== null) {
+    return (
+      <View style={[st.restLine, st.rowBetween]}>
+        <Text style={st.restText}>Descansaste {fmtClock(taken)}</Text>
+        {nextPending ? <Text style={st.goText}>¡Inicia tu serie!</Text> : null}
+      </View>
+    );
+  }
+  if (canStart) {
+    return (
+      <View style={[st.restLine, st.rowBetween]}>
+        <Text style={st.restText}>Descanso · {fmtClock(target)}</Text>
+        <Pressable accessibilityRole="button" onPress={onStart} hitSlop={6} style={st.restBtn}>
+          <Text style={st.restBtnText}>Comenzar descanso</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <View style={st.restLine}>
+      <Text style={[st.restText, { color: t.pending }]}>Descanso · {fmtClock(target)}</Text>
     </View>
   );
 }
@@ -406,8 +470,11 @@ const styles = (t: Theme) =>
     tonTotal: { fontFamily: fonts.displayBold, fontSize: 15, color: t.text },
     check: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: t.line, alignItems: 'center', justifyContent: 'center' },
     checkMark: { fontFamily: fonts.bodyBold, fontSize: 15, color: brand.ink },
-    restLine: { paddingHorizontal: 12, gap: 4 },
+    restLine: { paddingHorizontal: 12, paddingVertical: 2, gap: 4, minHeight: 26, justifyContent: 'center' },
     restText: { fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted },
+    restBtn: { paddingHorizontal: 10, height: 26, borderRadius: 13, borderWidth: 1, borderColor: brand.aqua, justifyContent: 'center' },
+    restBtnText: { fontFamily: fonts.bodySemi, fontSize: 11, color: t.text },
+    goText: { fontFamily: fonts.bodyBold, fontSize: 12, color: brand.orange },
     head: { flex: 1, textAlign: 'center', fontFamily: fonts.body, fontSize: 12, color: t.muted },
     rowNext: { backgroundColor: t.current, borderWidth: 2, borderColor: t.currentBorder },
     rowDone: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line },

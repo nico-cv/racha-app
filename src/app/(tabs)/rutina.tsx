@@ -75,22 +75,26 @@ export default function Rutina() {
     return h < 12 ? 0 : h < 18 ? 1 : 2;
   };
   const weekLogs = logged.filter((l) => l.finishedAt && l.startedAt >= weekStart && l.startedAt < weekStart + 7 * dayMs);
-  const plannedIds = new Set(sessions.map((x) => x.id));
   const weekCardio = cardioLog.filter((l) => l.date >= weekStart && l.date < weekStart + 7 * dayMs);
   const items: CalItem[] = [
+    // Lo planificado se queda en su día. Solo se marca hecho si se hizo ese mismo día;
+    // si se hizo otro día, aparece aparte como hecho en el día en que se hizo.
     ...sessions.map((ps) => {
-      const log = weekLogs.find((l) => l.plannedSessionId === ps.id);
-      const base = { id: ps.id, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const };
-      if (log && !log.skipped) return { ...base, day: dayOf(log.startedAt), block: blockOfTs(log.startedAt), status: 'done' as const };
-      if (log?.skipped) return { ...base, day: effectiveDay(getState(), ps), block: ps.block, status: 'skipped' as const };
-      return { ...base, day: effectiveDay(getState(), ps), block: ps.block };
+      const day = effectiveDay(getState(), ps);
+      const log = weekLogs.find((l) => l.plannedSessionId === ps.id && (l.skipped || dayOf(l.startedAt) === day));
+      const base = { id: ps.id, day, block: ps.block, order: ps.order, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const };
+      return log ? { ...base, status: log.skipped ? ('skipped' as const) : ('done' as const) } : base;
     }),
     ...weekLogs
-      .filter((l) => !l.skipped && (!l.plannedSessionId || !plannedIds.has(l.plannedSessionId)))
+      .filter((l) => {
+        if (l.skipped) return false;
+        const ps = sessions.find((x) => x.id === l.plannedSessionId);
+        return !ps || dayOf(l.startedAt) !== effectiveDay(getState(), ps);
+      })
       .map((l) => ({ id: `log:${l.id}`, day: dayOf(l.startedAt), block: blockOfTs(l.startedAt), label: l.name, kind: 'session' as const, status: 'done' as const, readonly: true })),
     ...(program?.cardio ?? []).map((c) => {
       const done = weekCardio.some((l) => l.plannedId === c.id || l.id.startsWith(c.id + '@'));
-      return { id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const, status: done ? ('done' as const) : undefined };
+      return { id: c.id, day: c.day, block: c.block, order: c.order, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const, status: done ? ('done' as const) : undefined };
     }),
     ...weekCardio
       .filter((l) => !l.plannedId && !l.id.includes('@'))
@@ -110,6 +114,11 @@ export default function Rutina() {
   const onMoveItem = (it: CalItem, day: number, block: number) => {
     if (it.kind === 'session') updatePlannedSession(it.id, (s) => ({ ...s, day, block }));
     else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
+  };
+  const onReorder = (ids: string[]) => {
+    const pos = (id: string) => ids.indexOf(id);
+    updateWeekSessions((l) => l.map((x) => (pos(x.id) >= 0 ? { ...x, order: pos(x.id) } : x)));
+    setCardio((l) => l.map((x) => (pos(x.id) >= 0 ? { ...x, order: pos(x.id) } : x)));
   };
   const onPressItem = (it: CalItem) => {
     if (it.id.startsWith('log:')) return router.push(`/resumen/${it.id.slice(4)}`);
@@ -171,6 +180,7 @@ export default function Rutina() {
         today={today}
         onDropOption={onDropOption}
         onMoveItem={onMoveItem}
+        onReorder={onReorder}
         onPressItem={onPressItem}
         onRemoveItem={onRemoveItem}
         onDragging={setDragging}

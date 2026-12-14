@@ -10,7 +10,7 @@ export const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', '
 const short = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
 // status: hecho u omitido esta semana. readonly: registro ya hecho (no se arrastra ni se quita).
-export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number; status?: 'done' | 'skipped'; readonly?: boolean };
+export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number; order?: number; status?: 'done' | 'skipped'; readonly?: boolean };
 export type PaletteOption = { key: string; label: string; kind: 'session' | 'cardio' };
 type Rect = { x: number; y: number; w: number; h: number };
 type Cell = { day: number; block: number };
@@ -51,6 +51,7 @@ export function WeekCalendar({
   palette,
   onDropOption,
   onMoveItem,
+  onReorder,
   onPressItem,
   onRemoveItem,
   onDragging,
@@ -63,6 +64,7 @@ export function WeekCalendar({
   palette?: PaletteOption[];
   onDropOption?: (day: number, option: PaletteOption, block: number) => void;
   onMoveItem?: (item: CalItem, day: number, block: number) => void;
+  onReorder?: (ids: string[]) => void; // orden de arriba a abajo dentro de un bloque
   onPressItem?: (item: CalItem) => void;
   onRemoveItem?: (item: CalItem) => void;
   onDragging?: (on: boolean) => void;
@@ -81,7 +83,28 @@ export function WeekCalendar({
   const [picked, setPicked] = useState<PaletteOption | null>(null);
   const [note, setNote] = useState<{ text: string; warn: boolean } | null>(null);
 
-  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && i.id !== except);
+  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && !i.readonly && i.id !== except);
+
+  const cellItems = (d: number, b: number) =>
+    items
+      .filter((i) => i.day === d && i.block === b)
+      .map((i, k) => ({ i, k }))
+      .sort((x, y) => (x.i.order ?? (x.i.kind === 'cardio' ? 100 : 0) + x.k) - (y.i.order ?? (y.i.kind === 'cardio' ? 100 : 0) + y.k))
+      .map((x) => x.i);
+  const itemH = (i: CalItem) => (i.kind === 'cardio' ? cardioHeight(i.minutes, true) : SESSION_H);
+  // Posición donde cae lo arrastrado dentro del bloque, según la altura de lo que ya hay.
+  const indexAt = (c: Cell, py: number, except?: string) => {
+    const r = rects.current[c.day * 3 + c.block];
+    const list = cellItems(c.day, c.block).filter((i) => i.id !== except);
+    if (!r) return list.length;
+    let acc = r.y + 3;
+    for (let k = 0; k < list.length; k++) {
+      const h = itemH(list[k]);
+      if (py < acc + h / 2) return k;
+      acc += h + 3;
+    }
+    return list.length;
+  };
 
   const problem = (c: Cell, kind: 'session' | 'cardio', except?: string): string | null => {
     if (kind === 'cardio') return null;
@@ -101,14 +124,22 @@ export function WeekCalendar({
     return i >= 0 && i < 21 ? { day: Math.floor(i / 3), block: i % 3 } : null;
   };
 
-  const place = (c: Cell, what: { option?: PaletteOption; item?: CalItem }) => {
+  const place = (c: Cell, what: { option?: PaletteOption; item?: CalItem }, at?: number) => {
     const kind = what.option?.kind ?? what.item!.kind;
     const err = problem(c, kind, what.item?.id);
     if (err) return setNote({ text: err, warn: true });
     const other = kind === 'session' ? sessionsOn(c.day, what.item?.id)[0] : undefined;
     setNote(other && Math.abs(other.block - c.block) === 1 ? { text: 'Consejo: en doble sesión conviene mañana y noche, así recuperas entre ambas.', warn: false } : null);
     if (what.option) onDropOption?.(c.day, what.option, c.block);
-    else if (what.item) onMoveItem?.(what.item, c.day, c.block);
+    else if (what.item) {
+      const moved = what.item;
+      if (moved.day !== c.day || moved.block !== c.block) onMoveItem?.(moved, c.day, c.block);
+      if (onReorder && at !== undefined && layout === 'columns') {
+        const ids = cellItems(c.day, c.block).filter((i) => i.id !== moved.id).map((i) => i.id);
+        ids.splice(at, 0, moved.id);
+        onReorder(ids);
+      }
+    }
   };
 
   const dragHandlers = {
@@ -122,7 +153,7 @@ export function WeekCalendar({
       onDragging?.(false);
       setDrag(null);
       const c = cellAt(px, py);
-      if (c) place(c, what);
+      if (c) place(c, what, what.item ? indexAt(c, py, what.item.id) : undefined);
     },
     cancel: () => {
       onDragging?.(false);
@@ -223,7 +254,7 @@ export function WeekCalendar({
                 const c = { day: d, block: b };
                 return (
                   <View key={d} ref={setRef(c)} style={{ flex: 1, minHeight: 76, padding: 3, gap: 3, borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: cellBg(c) }}>
-                    {items.filter((i) => i.day === d && i.block === b).sort((x, y) => Number(x.kind === 'cardio') - Number(y.kind === 'cardio')).map((i) => placed(i, true))}
+                    {cellItems(d, b).map((i) => placed(i, true))}
                     {plus(c)}
                   </View>
                 );
@@ -258,7 +289,7 @@ export function WeekCalendar({
                 const c = { day: d, block: b };
                 return (
                   <View key={bn} ref={setRef(c)} style={{ flex: 1, padding: 4, gap: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: cellBg(c) }}>
-                    {items.filter((i) => i.day === d && i.block === b).map((i) => placed(i, false))}
+                    {cellItems(d, b).map((i) => placed(i, false))}
                     {plus(c, true)}
                   </View>
                 );
@@ -313,7 +344,9 @@ function useDrag(label: string, kind: 'session' | 'cardio', payload: { option?: 
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
-      onPanResponderTerminationRequest: () => !dragging.current,
+      // Si el toque empezó en algo arrastrable, la pantalla no se lo quita para hacer scroll.
+      onStartShouldSetPanResponderCapture: () => !!latest.current.handlers,
+      onPanResponderTerminationRequest: () => !latest.current.handlers,
       onPanResponderGrant: () => {
         dragging.current = false;
       },
@@ -344,7 +377,7 @@ function useDrag(label: string, kind: 'session' | 'cardio', payload: { option?: 
 function Draggable({ label, kind, selected, handlers, payload, onTap }: { label: string; kind: 'session' | 'cardio'; selected?: boolean; handlers: Handlers; payload: { option?: PaletteOption }; onTap: () => void }) {
   const pan = useDrag(label, kind, payload, handlers, onTap);
   return (
-    <View {...pan} accessibilityRole="button" accessibilityLabel={`${label}: arrastra a un día o toca para elegir`} style={{ cursor: 'grab' } as object}>
+    <View {...pan} accessibilityRole="button" accessibilityLabel={`${label}: arrastra a un día o toca para elegir`} style={{ cursor: 'grab', touchAction: 'none' } as object}>
       <Tag label={label} kind={kind} selected={selected} />
     </View>
   );
@@ -356,7 +389,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   if (compact) {
     return (
       <View>
-        <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
+        <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label} style={handlers ? ({ touchAction: 'none', cursor: 'grab' } as object) : undefined}>
           <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} status={item.status} compact />
         </View>
         {onRemove ? (
@@ -369,7 +402,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   }
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
+      <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label} style={handlers ? ({ touchAction: 'none', cursor: 'grab' } as object) : undefined}>
         <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} status={item.status} />
       </View>
       {onRemove ? (
@@ -381,7 +414,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   );
 }
 
-function Tag({ label, sub, kind, selected, lifted, compact, minutes, status }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean; minutes?: number; status?: 'done' | 'skipped' }) {
+function Tag({ label, sub, kind, selected, lifted, compact, minutes, status }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean; minutes?: number; order?: number; status?: 'done' | 'skipped' }) {
   const t = useTheme();
   const session = kind === 'session';
   // El cardio ya puesto en el calendario mide según sus minutos.

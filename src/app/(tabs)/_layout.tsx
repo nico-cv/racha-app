@@ -18,11 +18,12 @@ export default function TabLayout() {
         tabBarActiveTintColor: t.mode === 'dark' ? brand.aqua : t.text,
         tabBarInactiveTintColor: t.muted,
         tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.line, height: 64, paddingTop: 6 },
-        tabBarLabelStyle: { fontFamily: fonts.bodySemi, fontSize: 11 },
+        tabBarLabelStyle: { fontFamily: fonts.bodySemi, fontSize: 10 },
       }}
     >
       <Tabs.Screen name="index" options={{ title: 'Hoy', tabBarIcon: icon('zap') }} />
       <Tabs.Screen name="rutina" options={{ title: 'Rutina', tabBarIcon: icon('calendar') }} />
+      <Tabs.Screen name="cronometro" options={{ title: 'Cronómetro', tabBarIcon: icon('clock') }} />
       <Tabs.Screen name="ejercicios" options={{ title: 'Ejercicios', tabBarIcon: icon('list') }} />
       <Tabs.Screen name="progreso" options={{ title: 'Progreso', tabBarIcon: icon('trending-up') }} />
       <Tabs.Screen name="perfil" options={{ title: 'Perfil', tabBarIcon: icon('user') }} />

@@ -281,7 +281,7 @@ export function mainGroupOf(ex: Exercise): MuscleGroup | undefined {
 
 const lowerGroups: MuscleGroup[] = ['Glúteo', 'Cuádriceps', 'Isquios', 'Aductores', 'Pantorrilla', 'Tibial', 'Lumbar'];
 
-export type CalendarSlot = { day: number; block?: number; templateId: string };
+export type CalendarSlot = { day: number; block?: number; order?: number; templateId: string };
 
 export type ProgramPlan = {
   slots: CalendarSlot[];
@@ -335,7 +335,7 @@ export function sessionsFromSlots(s: AppState, slots: CalendarSlot[]): PlannedSe
   return sorted.map((slot) => {
     const base = sessionForOption(s, slot.templateId);
     count[slot.templateId] = (count[slot.templateId] ?? 0) + 1;
-    return { ...base, day: slot.day, block: slot.block, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
+    return { ...base, day: slot.day, block: slot.block, order: slot.order, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
   });
 }
 

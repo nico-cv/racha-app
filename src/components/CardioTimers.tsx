@@ -303,3 +303,33 @@ function Intervals({ onElapsed }: { onElapsed: (sec: number) => void }) {
     </View>
   );
 }
+
+const modeTabs: { key: TimerMode; label: string }[] = [
+  { key: 'cronometro', label: 'Cronómetro' },
+  { key: 'temporizador', label: 'Temporizador' },
+  { key: 'intervalos', label: 'Intervalos' },
+];
+
+// Selector de herramienta + la herramienta. Cambiar de herramienta reinicia el reloj.
+export function TimerPanel({ onElapsed, initial = 'cronometro' }: { onElapsed: (sec: number) => void; initial?: TimerMode }) {
+  const t = useTheme();
+  const [mode, setMode] = useState<TimerMode>(initial);
+  return (
+    <View style={{ gap: 18 }}>
+      <View style={{ flexDirection: 'row', borderRadius: 14, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
+        {modeTabs.map((m) => (
+          <Pressable
+            key={m.key}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: mode === m.key }}
+            onPress={() => setMode(m.key)}
+            style={{ flex: 1, height: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: mode === m.key ? t.current : 'transparent' }}
+          >
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: mode === m.key ? t.text : t.muted }}>{m.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <CardioTimers key={mode} mode={mode} onElapsed={onElapsed} />
+    </View>
+  );
+}

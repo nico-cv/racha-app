@@ -60,6 +60,7 @@ export type PlannedSession = {
   name: string;
   day: number | null; // 0 = lunes … 6 = domingo
   block?: number; // 0 = mañana, 1 = tarde, 2 = noche
+  order?: number; // orden dentro del bloque
   exercises: PrescribedExercise[];
 };
 
@@ -68,7 +69,7 @@ export type CardioType =
   | 'Fútbol' | 'Tenis' | 'Básquetbol' | 'Pádel';
 
 // El cardio no cuenta como día de rutina. Puede ir el mismo día de una sesión o en un día de descanso.
-export type PlannedCardio = { id: string; day: number; block?: number; type: CardioType; minutes: number };
+export type PlannedCardio = { id: string; day: number; block?: number; order?: number; type: CardioType; minutes: number };
 // Bitácora de cardio. Todo lo que no sea tipo, fecha y minutos es opcional.
 export type LoggedCardio = {
   id: string;
@@ -112,6 +113,7 @@ export type LoggedSet = {
   reps: number;
   rir: number;
   doneAt: number | null;
+  restSec?: number | null; // descanso tomado después de esta serie
   comment?: string;
 };
 
