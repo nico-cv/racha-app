@@ -20,6 +20,7 @@ export type Profile = {
   equipment: 'gimnasio completo' | 'gimnasio básico' | 'casa';
   injuries: string[]; // zonas: hombro, rodilla, zona lumbar, codo, muñeca
   effortScale: 'RIR' | 'RPE';
+  weightUnit?: 'kg' | 'lb';
   unit: 'kg' | 'lb';
   targetWeightKg: number | null;
 };
@@ -68,7 +69,20 @@ export type CardioType =
 
 // El cardio no cuenta como día de rutina. Puede ir el mismo día de una sesión o en un día de descanso.
 export type PlannedCardio = { id: string; day: number; block?: number; type: CardioType; minutes: number };
-export type LoggedCardio = { id: string; date: number; type: CardioType; minutes: number };
+// Bitácora de cardio. Todo lo que no sea tipo, fecha y minutos es opcional.
+export type LoggedCardio = {
+  id: string;
+  date: number;
+  type: CardioType;
+  minutes: number;
+  plannedId?: string | null;
+  seconds?: number | null; // duración exacta si se midió con el cronómetro
+  km?: number | null;
+  kcal?: number | null;
+  avgHr?: number | null;
+  result?: string; // deportes: resultado del partido
+  note?: string;
+};
 
 // Cambio de día solo para una semana (la de weekStart).
 export type Reschedule = { plannedId: string; weekStart: number; day: number };

@@ -9,7 +9,8 @@ import { brand, fonts, useTheme } from '../theme';
 export const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const short = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
-export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number };
+// status: hecho u omitido esta semana. readonly: registro ya hecho (no se arrastra ni se quita).
+export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number; status?: 'done' | 'skipped'; readonly?: boolean };
 export type PaletteOption = { key: string; label: string; kind: 'session' | 'cardio' };
 type Rect = { x: number; y: number; w: number; h: number };
 type Cell = { day: number; block: number };
@@ -56,6 +57,7 @@ export function WeekCalendar({
   today,
   layout = 'columns',
   paletteBelow,
+  weekStart,
 }: {
   items: CalItem[];
   palette?: PaletteOption[];
@@ -67,6 +69,7 @@ export function WeekCalendar({
   today?: number;
   layout?: 'columns' | 'rows';
   paletteBelow?: boolean;
+  weekStart?: number; // con fecha: muestra el día del mes de la semana actual
 }) {
   const t = useTheme();
   const items = withBlocks(rawItems);
@@ -179,23 +182,35 @@ export function WeekCalendar({
     ) : null;
 
   const placed = (i: CalItem & { block: number }, compact: boolean) => (
-    <Placed key={i.id} item={i} compact={compact} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
+    <Placed key={i.id} item={i} compact={compact} handlers={onMoveItem && !i.readonly ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem && !i.readonly ? () => onRemoveItem(i) : undefined} />
   );
   const setRef = (c: Cell) => (r: ComponentRef<typeof View> | null) => {
     cellRefs.current[c.day * 3 + c.block] = r;
   };
   const unplaced = items.filter((i) => i.day === null);
+  const dateOf = (d: number) => (weekStart !== undefined ? new Date(weekStart + d * 86_400_000 + 3_600_000 * 12).getDate() : null);
+  const months = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const weekTitle = (() => {
+    if (weekStart === undefined) return null;
+    const a = new Date(weekStart + 3_600_000 * 12);
+    const b = new Date(weekStart + 6 * 86_400_000 + 3_600_000 * 12);
+    return a.getMonth() === b.getMonth()
+      ? `Semana del ${a.getDate()} al ${b.getDate()} de ${months[b.getMonth()]}`
+      : `Semana del ${a.getDate()} de ${months[a.getMonth()]} al ${b.getDate()} de ${months[b.getMonth()]}`;
+  })();
 
   return (
     <View ref={rootRef} style={{ gap: 10 }}>
       {!paletteBelow ? paletteBlock : null}
+      {weekTitle ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>{weekTitle}</Text> : null}
       {layout === 'columns' ? (
         <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
-          <View style={{ flexDirection: 'row', height: 30, borderBottomWidth: 1, borderBottomColor: t.line }}>
+          <View style={{ flexDirection: 'row', height: weekStart !== undefined ? 42 : 30, borderBottomWidth: 1, borderBottomColor: t.line }}>
             <View style={{ width: 20 }} />
             {short.map((name, d) => (
               <View key={d} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: today === d ? t.surface : 'transparent' }}>
                 <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+                {dateOf(d) !== null ? <Text style={{ fontFamily: fonts.displayBold, fontSize: 13, color: today === d ? brand.orange : t.text }}>{dateOf(d)}</Text> : null}
               </View>
             ))}
           </View>
@@ -237,6 +252,7 @@ export function WeekCalendar({
             <View key={d} style={{ flexDirection: 'row', minHeight: 58, borderTopWidth: d ? 1 : 0, borderTopColor: t.line, backgroundColor: today === d ? t.surface : 'transparent' }}>
               <View style={{ width: 44, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+                {dateOf(d) !== null ? <Text style={{ fontFamily: fonts.displayBold, fontSize: 13, color: today === d ? brand.orange : t.text }}>{dateOf(d)}</Text> : null}
               </View>
               {blockNames.map((bn, b) => {
                 const c = { day: d, block: b };
@@ -341,7 +357,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
     return (
       <View>
         <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
-          <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} compact />
+          <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} status={item.status} compact />
         </View>
         {onRemove ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.label}`} onPress={onRemove} hitSlop={8} style={{ position: 'absolute', top: -5, right: -4, width: 18, height: 18, borderRadius: 9, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
@@ -354,7 +370,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
-        <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} />
+        <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} status={item.status} />
       </View>
       {onRemove ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.label}`} onPress={onRemove} hitSlop={8} style={{ marginLeft: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
@@ -365,7 +381,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   );
 }
 
-function Tag({ label, sub, kind, selected, lifted, compact, minutes }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean; minutes?: number }) {
+function Tag({ label, sub, kind, selected, lifted, compact, minutes, status }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean; minutes?: number; status?: 'done' | 'skipped' }) {
   const t = useTheme();
   const session = kind === 'session';
   // El cardio ya puesto en el calendario mide según sus minutos.
@@ -385,7 +401,7 @@ function Tag({ label, sub, kind, selected, lifted, compact, minutes }: { label: 
         borderWidth: session ? 0 : 1.5,
         borderColor: brand.orange,
         borderStyle: session ? 'solid' : 'dashed',
-        opacity: selected ? 0.6 : 1,
+        opacity: selected || status === 'skipped' ? 0.45 : 1,
         transform: lifted ? [{ scale: 1.06 }] : undefined,
         shadowColor: '#000',
         shadowOpacity: lifted ? 0.35 : 0,
@@ -393,7 +409,12 @@ function Tag({ label, sub, kind, selected, lifted, compact, minutes }: { label: 
         shadowOffset: { width: 0, height: 6 },
       }}
     >
-      <Text numberOfLines={compact && !tiny ? 2 : 1} style={{ fontFamily: fonts.bodyBold, fontSize: compact ? (tiny && label.length > 6 ? 7 : label.length > 6 || tiny ? 8 : 10) : tiny ? 11 : 13, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.text }}>{label}</Text>
+      {status === 'done' ? (
+        <View accessibilityLabel="Hecho" style={{ position: 'absolute', bottom: 2, right: 2, width: 13, height: 13, borderRadius: 7, backgroundColor: session ? brand.ink : brand.orange, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontSize: 8, fontFamily: fonts.bodyBold, color: session ? brand.aqua : brand.ink }}>✓</Text>
+        </View>
+      ) : null}
+      <Text numberOfLines={compact && !tiny ? 2 : 1} style={{ textDecorationLine: status === 'skipped' ? 'line-through' : 'none', fontFamily: fonts.bodyBold, fontSize: compact ? (tiny && label.length > 6 ? 7 : label.length > 6 || tiny ? 8 : 10) : tiny ? 11 : 13, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.text }}>{label}</Text>
       {sub && !tiny && !(compact && kind === 'session') ? <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: compact ? 8.5 : 11, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.muted }}>{sub}</Text> : null}
     </View>
   );

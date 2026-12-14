@@ -4,7 +4,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { getState, setState, useStore } from '../../data/store';
-import { createProgram, findExercise, plannedFromLogged, sessionStats, sessionVolume, trainedDays } from '../../domain/training';
+import { createProgram, findExercise, plannedFromLogged, sessionMuscleTonnage, sessionStats, sessionVolume, trainedDays } from '../../domain/training';
+import { fmtWeight, toUnit, useUnit } from '../../domain/units';
 import { updateWeekSessions } from '../../data/program';
 import { brand, fonts, useTheme } from '../../theme';
 
@@ -15,6 +16,7 @@ export default function Resumen() {
   const [register, setRegister] = useState(false);
   const [repeat, setRepeat] = useState(false);
   const [routineName, setRoutineName] = useState('');
+  const unit = useUnit();
 
   if (!session) {
     return (
@@ -29,6 +31,9 @@ export default function Resumen() {
   const stats = sessionStats(s, session);
   const vol = sessionVolume(s, session).filter((g) => g.total > 0).sort((a, b) => b.total - a.total);
   const day = trainedDays(s);
+  const muscleTon = sessionMuscleTonnage(s, session);
+  const maxTon = Math.max(1, ...muscleTon.map((m) => m.kg));
+  const tonU = toUnit(stats.tonnage, unit);
   const patch = (p: { rating?: number; note?: string }) =>
     setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, ...p } : x)) }));
 
@@ -63,7 +68,7 @@ export default function Resumen() {
         {[
           { v: String(stats.sets), l: stats.sets === 1 ? 'serie efectiva' : 'series efectivas' },
           { v: `${stats.minutes}`, l: stats.minutes === 1 ? 'minuto' : 'minutos' },
-          { v: stats.tonnage >= 1000 ? `${fmtKg(stats.tonnage / 1000)} t` : `${Math.round(stats.tonnage)}`, l: stats.tonnage >= 1000 ? 'tonelaje' : 'kg movidos' },
+          { v: unit === 'kg' && tonU >= 1000 ? `${fmtKg(tonU / 1000)} t` : `${Math.round(tonU)}`, l: unit === 'kg' && tonU >= 1000 ? 'tonelaje' : `${unit} movidos` },
         ].map((k) => (
           <Card key={k.l} style={{ flex: 1, gap: 2 }}>
             <Text style={big}>{k.v}</Text>
@@ -79,25 +84,34 @@ export default function Resumen() {
             <Row key={r.exerciseId} style={{ justifyContent: 'space-between' }}>
               <Body style={{ flex: 1 }}>{findExercise(s, r.exerciseId)?.name}</Body>
               <Body muted style={{ fontSize: 13 }}>
-                {fmtKg(r.kg)} × {r.reps} · 1RM ≈ {fmtKg(r.e1rm)} kg
+                {fmtWeight(r.kg, unit)} × {r.reps} · 1RM ≈ {fmtWeight(r.e1rm, unit)} {unit}
               </Body>
             </Row>
           ))}
         </Card>
       ) : null}
 
-      {vol.length ? (
+      {muscleTon.length ? (
         <Card>
-          <Label>Series por grupo muscular</Label>
-          {vol.map((g) => (
-            <Row key={g.group} style={{ justifyContent: 'space-between' }}>
-              <Body style={{ flex: 1 }}>{g.group}</Body>
-              <Body muted style={{ fontSize: 13 }}>
-                {fmtKg(g.total)}
-                {g.indirect > 0 && g.direct > 0 ? ` (${g.direct} directas)` : g.direct === 0 ? ' indirectas' : ''}
-              </Body>
-            </Row>
-          ))}
+          <Label>Tonelaje por músculo</Label>
+          <Body muted style={{ fontSize: 12 }}>Según la distribución del estímulo: cada ejercicio reparte su tonelaje según el factor de cada músculo (principal 100 %). Las aproximaciones no cuentan.</Body>
+          {muscleTon.map((m) => {
+            const v = vol.find((g) => g.group === m.group);
+            return (
+              <View key={m.group} style={{ gap: 4 }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, flex: 1 }}>{m.group}</Text>
+                  <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>
+                    {fmtWeight(m.kg, unit)} {unit}
+                    {v ? ` · ${fmtKg(v.total)} ${v.total === 1 ? 'serie' : 'series'}` : ''}
+                  </Text>
+                </Row>
+                <View style={{ height: 6, borderRadius: 3, backgroundColor: t.line, overflow: 'hidden' }}>
+                  <View style={{ width: `${(m.kg / maxTon) * 100}%`, height: '100%', backgroundColor: brand.aqua }} />
+                </View>
+              </View>
+            );
+          })}
         </Card>
       ) : null}
 

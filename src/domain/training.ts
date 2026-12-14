@@ -430,3 +430,35 @@ export function sessionPalette(s: AppState): { key: string; label: string; kind:
     ...cardioTypes.map((c) => ({ key: `c:${c}`, label: c, kind: 'cardio' as const })),
   ];
 }
+
+// Tonelaje por grupo muscular según la distribución del estímulo: cada serie efectiva reparte
+// su tonelaje al grupo según el mayor factor de sus músculos (principal = 100 %).
+export function sessionMuscleTonnage(s: AppState, ses: LoggedSession): { group: MuscleGroup; kg: number }[] {
+  const bw = latestBodyWeight(s);
+  const acc: Partial<Record<MuscleGroup, number>> = {};
+  for (const e of ses.exercises) {
+    const ex = findExercise(s, e.exerciseId);
+    if (!ex) continue;
+    const f = Object.keys(e.factors).length ? e.factors : factorsFor(s, ex);
+    const byGroup: Partial<Record<MuscleGroup, number>> = {};
+    for (const [mid, factor] of Object.entries(f)) {
+      const g = muscleById[mid]?.group;
+      if (g) byGroup[g] = Math.max(byGroup[g] ?? 0, factor);
+    }
+    const ton = e.sets.filter((x) => x.doneAt && x.type === 'efectiva').reduce((n, x) => n + tonnageKg(ex, x.kg, x.reps, bw), 0);
+    for (const [g, factor] of Object.entries(byGroup) as [MuscleGroup, number][]) acc[g] = (acc[g] ?? 0) + (ton * factor) / 100;
+  }
+  return (Object.entries(acc) as [MuscleGroup, number][]).filter(([, kg]) => kg > 0).map(([group, kg]) => ({ group, kg })).sort((a, b) => b.kg - a.kg);
+}
+
+// Cardio: qué datos tiene sentido pedir según el tipo.
+export const distanceCardio: CardioType[] = ['Caminata', 'Trote', 'Bicicleta', 'Elíptica', 'Remo', 'Natación'];
+export const sportCardio: CardioType[] = ['Fútbol', 'Tenis', 'Básquetbol', 'Pádel'];
+
+export function cardioPace(minutes: number, seconds: number | null | undefined, km: number | null | undefined) {
+  const sec = seconds && seconds > 0 ? seconds : minutes * 60;
+  if (!km || km <= 0 || !sec) return null;
+  const kmh = km / (sec / 3600);
+  const paceSec = sec / km;
+  return { kmh, pace: `${Math.floor(paceSec / 60)}:${String(Math.round(paceSec % 60)).padStart(2, '0')}` };
+}

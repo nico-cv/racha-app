@@ -10,6 +10,7 @@ import { getState, setState, uid, useStore } from '../../data/store';
 import type { PlannedSession } from '../../data/types';
 import { effectiveDay, findExercise, lastMarks, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
+import { fmtWeight, useUnit } from '../../domain/units';
 
 const shortDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -22,6 +23,7 @@ export default function Hoy() {
   const reschedules = useStore((s) => s.reschedules);
   const [now] = useState(() => Date.now());
   const [moving, setMoving] = useState(false);
+  const unit = useUnit();
   void reschedules;
   const state = getState();
   const next = nextPlannedSession(state);
@@ -34,7 +36,6 @@ export default function Hoy() {
   const todayIdx = (new Date(now).getDay() + 6) % 7;
   const todayStr = new Date(now).toDateString();
   const cardioToday = (program?.cardio ?? []).filter((c) => c.day === todayIdx);
-  const cardioDone = (id: string) => cardioLog.some((l) => l.id.startsWith(id + '@') && new Date(l.date).toDateString() === todayStr);
   const nextDay = next ? effectiveDay(state, next) : null;
   const isToday = !!next && (nextDay === null || nextDay === todayIdx);
   const others = weekSessions(program).filter((x) => x.id !== next?.id);
@@ -92,22 +93,6 @@ export default function Hoy() {
         </View>
       </Card>
 
-      {cardioToday.map((c) => (
-        <Card key={c.id} style={{ borderColor: brand.orange, borderStyle: 'dashed', borderWidth: 1.5 }}>
-          <Row style={{ justifyContent: 'space-between' }}>
-            <View>
-              <Label>Cardio de hoy</Label>
-              <H2>{c.type} · {c.minutes} min</H2>
-            </View>
-            {cardioDone(c.id) ? (
-              <Pill label="Hecho" tone="orange" />
-            ) : (
-              <Button title="Hecho" kind="secondary" onPress={() => setState((s) => ({ cardioLog: [...s.cardioLog, { id: `${c.id}@${uid('cl')}`, date: Date.now(), type: c.type, minutes: c.minutes }] }))} />
-            )}
-          </Row>
-        </Card>
-      ))}
-
       {open ? (
         <Card style={{ borderColor: brand.aqua, borderWidth: 2 }}>
           <Label>Entrenamiento en curso</Label>
@@ -141,7 +126,7 @@ export default function Hoy() {
             {next.exercises.map((pe) => {
               const ex = findExercise(state, pe.exerciseId);
               const m = lastMarks(state, pe.exerciseId);
-              const delta = m && m.dKg !== null ? (m.dKg !== 0 ? `${m.dKg > 0 ? '+' : ''}${fmtKg(m.dKg)} kg` : m.dReps ? `${m.dReps > 0 ? '+' : ''}${m.dReps} rep` : '=') : null;
+              const delta = m && m.dKg !== null ? (m.dKg !== 0 ? `${m.dKg > 0 ? '+' : '−'}${fmtWeight(Math.abs(m.dKg), unit)} ${unit}` : m.dReps ? `${m.dReps > 0 ? '+' : ''}${m.dReps} rep` : '=') : null;
               const up = m && ((m.dKg ?? 0) > 0 || ((m.dKg ?? 0) === 0 && (m.dReps ?? 0) > 0));
               const down = m && ((m.dKg ?? 0) < 0 || ((m.dKg ?? 0) === 0 && (m.dReps ?? 0) < 0));
               return (
@@ -149,7 +134,7 @@ export default function Hoy() {
                   <Body style={{ flex: 1 }}>{ex?.name ?? pe.exerciseId}</Body>
                   {m ? (
                     <Row style={{ gap: 6 }}>
-                      <Text style={{ fontFamily: fonts.displayBold, fontSize: 14, color: t.text }}>{fmtKg(m.kg)}×{m.reps}</Text>
+                      <Text style={{ fontFamily: fonts.displayBold, fontSize: 14, color: t.text }}>{fmtWeight(m.kg, unit)}×{m.reps}</Text>
                       {delta ? (
                         <Text style={{ fontFamily: fonts.bodyBold, fontSize: 11, color: up ? brand.aquaStrong : down ? brand.orange : t.muted, minWidth: 44, textAlign: 'right' }}>{delta}</Text>
                       ) : null}
@@ -221,6 +206,36 @@ export default function Hoy() {
           </Pressable>
         </View>
       ) : null}
+
+      {cardioToday.length ? <Label>Cardio de hoy</Label> : null}
+      {cardioToday.map((c) => {
+        const done = cardioLog.filter((l) => (l.plannedId === c.id || l.id.startsWith(c.id + '@')) && new Date(l.date).toDateString() === todayStr).pop();
+        return (
+          <Card key={c.id} style={{ borderColor: brand.orange, borderStyle: 'dashed', borderWidth: 1.5, gap: 8 }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <H2>{c.type} · {c.minutes} min</H2>
+              {done ? <Pill label="Hecho" tone="orange" /> : null}
+            </Row>
+            {done ? (
+              <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: '/cardio/registro', params: { id: done.id } })}>
+                <Body muted style={{ fontSize: 13 }}>
+                  {[`${done.minutes} min`, done.km ? `${fmtKg(done.km)} km` : null, done.kcal ? `${done.kcal} kcal` : null, done.result || null].filter(Boolean).join(' · ')}
+                  {done.note ? ` · "${done.note}"` : ''} · editar
+                </Body>
+              </Pressable>
+            ) : (
+              <Row style={{ gap: 8 }}>
+                <Button title="Empezar" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/cardio/hacer', params: { type: c.type, plannedId: c.id, minutes: String(c.minutes) } })} />
+                <Button title="Anotar" kind="secondary" style={{ flex: 1 }} onPress={() => router.push({ pathname: '/cardio/registro', params: { type: c.type, plannedId: c.id, minutes: String(c.minutes) } })} />
+              </Row>
+            )}
+          </Card>
+        );
+      })}
+      <Pressable accessibilityRole="button" onPress={() => router.push('/cardio')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', padding: 6 }}>
+        <Feather name="activity" size={15} color={t.muted} />
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{cardioToday.length ? 'Otro cardio y bitácora' : 'Hacer cardio · bitácora'}</Text>
+      </Pressable>
 
       {last ? (
         <Card onPress={() => router.push(`/resumen/${last.id}`)} accessibilityLabel="Ver última sesión">

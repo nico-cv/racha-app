@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { RachaMark } from '../../components/RachaMark';
-import { Body, Button, fmtClock, fmtDay, fmtKg } from '../../components/ui';
+import { Body, Button, fmtClock, fmtDay } from '../../components/ui';
 import type { Exercise } from '../../catalog/exercises';
 import { getState, setState, useStore } from '../../data/store';
 import type { LoggedExercise, LoggedSession, LoggedSet } from '../../data/types';
-import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, trainedDays, weekSessions } from '../../domain/training';
+import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, latestBodyWeight, tonnageKg, trainedDays, weekSessions } from '../../domain/training';
+import { fmtNum, fmtWeight, fromUnit, round1, stepFor, toUnit, useUnit } from '../../domain/units';
 import { Theme, brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
 
@@ -22,8 +23,8 @@ export default function SesionScreen() {
   const insets = useSafeAreaInsets();
 
   const [exIndex, setExIndex] = useState(0);
-  const [editing, setEditing] = useState<number | null>(null);
-  const [restAt, setRestAt] = useState<number | null>(null);
+  const unit = useUnit();
+  const [rest, setRest] = useState<{ at: number; ex: number; set: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
   const [day] = useState(() => trainedDays(getState()) + 1);
@@ -77,7 +78,6 @@ export default function SesionScreen() {
       const fresh = logExercise(ex);
       patchExercise(exIndex, () => ({ ...fresh, prescribedId: old.prescribedId, sets: fresh.sets.length === old.sets.length ? fresh.sets : old.sets.map((x, i) => fresh.sets[i] ?? { ...x, doneAt: null }) }));
     }
-    setEditing(null);
     setPicker(null);
   };
 
@@ -142,45 +142,36 @@ export default function SesionScreen() {
   const next = log.sets.findIndex((x) => !x.doneAt);
   const best = bestE1rm(getState(), log.exerciseId, session.id);
   const last = lastSetsFor(getState(), log.exerciseId, session.id);
-  const restSecs = restAt ? Math.floor((now - restAt) / 1000) : 0;
-  const restPct = restAt ? Math.min(1, restSecs / restSec) : 0;
+  const bw = latestBodyWeight(getState());
   const isLast = idx === session.exercises.length - 1;
-  const step = ex?.stepKg || 1;
+  const step = stepFor(ex?.stepKg || 1, unit);
+  const kgLabel = `${unit}${ex?.bilateralDumbbells ? ' c/u' : ex?.loadType === 'asistida' ? ' asist.' : ex?.loadType === 'peso corporal + lastre' ? ' lastre' : ''}`;
 
   const updateSet = (i: number, patch: Partial<LoggedSet>) =>
     patchExercise(idx, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === i ? { ...x, ...patch } : x)) }));
 
-  const markDone = () => {
-    if (next < 0) return;
+  const markDone = (i: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    updateSet(next, { doneAt: Date.now() });
-    setEditing(next);
-    setRestAt(Date.now());
+    updateSet(i, { doneAt: Date.now() });
+    setRest({ at: Date.now(), ex: idx, set: i });
   };
-
-  const editIdx = editing !== null && editing < log.sets.length ? editing : next >= 0 ? next : log.sets.length - 1;
-  const editSet = log.sets[editIdx];
-
-  const bump = (field: 'kg' | 'reps' | 'rir', d: number) => {
-    if (!editSet) return;
-    updateSet(editIdx, { [field]: Math.max(0, Math.round((editSet[field] + d) * 10) / 10) });
+  const toggleDone = (i: number) => {
+    if (log.sets[i].doneAt) {
+      updateSet(i, { doneAt: null });
+      if (rest?.ex === idx && rest.set === i) setRest(null);
+    } else markDone(i);
   };
 
   const addSet = () => {
     const base = log.sets[log.sets.length - 1] ?? { type: 'efectiva' as const, kg: 0, reps: 10, rir: 2, doneAt: null };
     patchExercise(idx, (e) => ({ ...e, sets: [...e.sets, { ...base, type: 'efectiva', doneAt: null }] }));
   };
-
-  const removeSet = () => {
-    if (!editSet || log.sets.length <= 1) return;
-    patchExercise(idx, (e) => ({ ...e, sets: e.sets.filter((_, i) => i !== editIdx) }));
-    setEditing(null);
+  const removeLastSet = () => {
+    if (log.sets.length <= 1) return;
+    patchExercise(idx, (e) => ({ ...e, sets: e.sets.slice(0, -1) }));
+    if (rest?.ex === idx && rest.set >= log.sets.length - 1) setRest(null);
   };
-
-  const toggleType = () => {
-    if (!editSet) return;
-    updateSet(editIdx, { type: editSet.type === 'aprox' ? 'efectiva' : 'aprox' });
-  };
+  const toggleType = (i: number) => updateSet(i, { type: log.sets[i].type === 'aprox' ? 'efectiva' : 'aprox' });
 
   const removeExercise = () =>
     confirmAction(`¿Quitar ${ex?.name ?? 'este ejercicio'}?`, 'Se quita de este entrenamiento con sus series anotadas.', [
@@ -191,40 +182,24 @@ export default function SesionScreen() {
         onPress: () => {
           patchSession((s) => ({ ...s, exercises: s.exercises.filter((_, i) => i !== idx) }));
           setExIndex(Math.max(0, idx - 1));
-          setEditing(null);
         },
       },
     ]);
 
-  const goExercise = (i: number) => {
-    setExIndex(i);
-    setEditing(null);
-  };
+  const goExercise = (i: number) => setExIndex(i);
 
   const planText = workPlan.length
     ? `${workPlan.length} × ${workPlan[0].repsMin}–${workPlan[0].repsMax} · RIR ${workPlan[0].rir} · ${restSec} s`
     : `${restSec} s descanso`;
 
+  const exTonnage = log.sets.filter((x) => x.doneAt && x.type === 'efectiva').reduce((n, x) => n + tonnageKg(ex, x.kg, x.reps, bw), 0);
   let workN = 0;
 
   return (
     <View style={[st.root, { paddingTop: insets.top }]}>
       {header}
 
-      <View style={st.restCard}>
-        <View style={st.rowBetween}>
-          <Text style={st.muted13}>{restAt && restSecs >= restSec ? 'Descanso cumplido' : 'Descanso'}</Text>
-          <Text style={st.restBig}>
-            {fmtClock(restSecs)}
-            <Text style={st.restSmall}> / {fmtClock(restSec)}</Text>
-          </Text>
-        </View>
-        <View style={st.bar}>
-          <View style={[st.barFill, { width: `${restPct * 100}%` }]} />
-        </View>
-      </View>
-
-      <ScrollView contentContainerStyle={st.body}>
+      <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled">
         <View style={st.titleRow}>
           <Pressable style={{ flex: 1 }} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${log.exerciseId}`)}>
             <Text style={st.h1}>{ex?.name ?? log.exerciseId}</Text>
@@ -234,69 +209,86 @@ export default function SesionScreen() {
 
         <View style={{ gap: 6 }}>
           <View style={[st.setRow, { minHeight: 18 }]}>
-            {['Serie', 'kg', 'Reps', 'RIR', ''].map((h, i) => (
-              <Text key={i} style={[st.head, i === 4 && { width: 84, flex: 0 }]}>
-                {h}
-              </Text>
-            ))}
+            <Text style={[st.head, { width: 30, flex: 0 }]}>Serie</Text>
+            <Text style={[st.head, { flex: 1.3 }]}>{kgLabel}</Text>
+            <Text style={st.head}>Reps</Text>
+            <Text style={st.head}>RIR</Text>
+            <Text style={[st.head, { width: 54, flex: 0 }]}>Ton. {unit}</Text>
+            <View style={{ width: 34 }} />
           </View>
           {log.sets.map((x, i) => {
             const isNext = i === next;
             const aprox = x.type === 'aprox';
             if (!aprox) workN++;
             const pr = !aprox && !!x.doneAt && best > 0 && e1rm(x.kg, x.reps) > best + 0.05;
+            const ton = tonnageKg(ex, x.kg, x.reps, bw);
+            const resting = rest && rest.ex === idx && rest.set === i ? Math.floor((now - rest.at) / 1000) : null;
             return (
-              <Pressable
-                key={i}
-                accessibilityRole="button"
-                accessibilityLabel={`Serie ${aprox ? 'de aproximación' : workN}: ${fmtKg(x.kg)} kilos, ${x.reps} repeticiones, RIR ${x.rir}`}
-                onPress={() => setEditing(i)}
-                style={[st.setRow, isNext ? st.rowNext : x.doneAt ? st.rowDone : st.rowPending, editing === i && !isNext && { borderColor: t.currentBorder }]}
-              >
-                <Text style={st.cellN}>{aprox ? 'A' : workN}</Text>
-                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{fmtKg(x.kg)}</Text>
-                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{x.reps}</Text>
-                <Text style={[st.cell, !x.doneAt && { color: t.pending }]}>{x.rir}</Text>
-                <View style={{ width: 84, alignItems: 'flex-end' }}>
-                  {pr ? <Text style={st.prPill}>Récord</Text> : <Text style={st.muted12}>{x.doneAt ? '✓ hecha' : isNext ? 'ahora' : ''}</Text>}
+              <View key={i} style={{ gap: 4 }}>
+                <View style={[st.setRow, isNext ? st.rowNext : x.doneAt ? st.rowDone : st.rowPending]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={aprox ? 'Aproximación: tocar para marcar como efectiva' : `Serie ${workN}: tocar para marcar como aproximación`}
+                    onPress={() => toggleType(i)}
+                    style={{ width: 30, alignItems: 'center', gap: 2 }}
+                  >
+                    <Text style={st.cellN}>{aprox ? 'A' : workN}</Text>
+                    {pr ? <Text style={st.prPill}>PR</Text> : null}
+                  </Pressable>
+                  <NumCell
+                    t={t}
+                    flex={1.3}
+                    label={`${kgLabel} serie ${i + 1}`}
+                    text={fmtWeight(x.kg, unit)}
+                    decimal
+                    dim={!x.doneAt}
+                    onCommit={(v) => updateSet(i, { kg: Math.max(0, fromUnit(v, unit)) })}
+                    onStep={(d) => updateSet(i, { kg: Math.max(0, fromUnit(round1(toUnit(x.kg, unit) + d * step), unit)) })}
+                  />
+                  <NumCell t={t} label={`Repeticiones serie ${i + 1}`} text={String(x.reps)} dim={!x.doneAt} onCommit={(v) => updateSet(i, { reps: Math.max(0, Math.round(v)) })} onStep={(d) => updateSet(i, { reps: Math.max(0, x.reps + d) })} />
+                  <NumCell t={t} label={`RIR serie ${i + 1}`} text={String(x.rir)} dim={!x.doneAt} onCommit={(v) => updateSet(i, { rir: Math.max(0, Math.round(v)) })} onStep={(d) => updateSet(i, { rir: Math.max(0, x.rir + d) })} />
+                  <Text style={[st.ton, (aprox || !x.doneAt) && { color: t.pending }]}>{aprox ? '—' : fmtWeight(ton, unit)}</Text>
+                  <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: !!x.doneAt }}
+                    accessibilityLabel={x.doneAt ? 'Serie hecha, tocar para desmarcar' : 'Marcar serie como hecha'}
+                    onPress={() => toggleDone(i)}
+                    hitSlop={6}
+                    style={[st.check, x.doneAt ? { backgroundColor: brand.aqua, borderColor: brand.aqua } : isNext && { borderColor: t.text }]}
+                  >
+                    {x.doneAt ? <Text style={st.checkMark}>✓</Text> : null}
+                  </Pressable>
                 </View>
-              </Pressable>
+                {resting !== null && i < log.sets.length - 1 ? (
+                  <View style={st.restLine} accessibilityLabel={`Descanso ${fmtClock(resting)} de ${fmtClock(restSec)}`}>
+                    <Text style={[st.restText, resting >= restSec && { color: brand.aquaStrong }]}>
+                      {resting >= restSec ? 'Descanso cumplido' : 'Descanso'} {fmtClock(resting)} / {fmtClock(restSec)}
+                    </Text>
+                    <View style={st.bar}>
+                      <View style={[st.barFill, { width: `${Math.min(1, resting / restSec) * 100}%` }]} />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
             );
           })}
+          <View style={st.rowBetween}>
+            <Text style={st.muted12}>Tonelaje del ejercicio</Text>
+            <Text style={st.tonTotal}>{fmtNum(toUnit(exTonnage, unit))} {unit}</Text>
+          </View>
           <Text style={st.note}>
             {last
-              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Solo corriges lo que cambió. "A" = aproximación, no suma volumen.`
-              : 'Primera vez con este ejercicio: ajusta la carga de partida.'}
+              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Toca un número para escribirlo o usa las flechas. Toca el número de serie para marcarla como aproximación ("A", no suma volumen).`
+              : 'Primera vez con este ejercicio: escribe la carga de partida. Toca el número de serie para marcarla como aproximación.'}
           </Text>
         </View>
-
-        {editSet ? (
-          <View style={st.editCard}>
-            <View style={st.rowBetween}>
-              <Text style={st.editTitle}>
-                {editSet.type === 'aprox' ? 'Aproximación' : `Serie ${editIdx + 1}`} · ¿cambió algo?
-              </Text>
-              <Text style={st.muted12}>{editSet.doneAt ? 'mientras descansas' : 'antes de hacerla'}</Text>
-            </View>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <MiniStepper t={t} label={ex?.bilateralDumbbells ? 'kg (c/u)' : ex?.loadType === 'asistida' ? 'kg asist.' : ex?.loadType === 'peso corporal + lastre' ? 'kg lastre' : 'kg'} value={fmtKg(editSet.kg)} onDown={() => bump('kg', -step)} onUp={() => bump('kg', step)} />
-              <MiniStepper t={t} label="Reps" value={String(editSet.reps)} onDown={() => bump('reps', -1)} onUp={() => bump('reps', 1)} />
-              <MiniStepper t={t} label="RIR" value={String(editSet.rir)} onDown={() => bump('rir', -1)} onUp={() => bump('rir', 1)} />
-            </View>
-            <View style={st.exNav}>
-              <Pressable accessibilityRole="button" onPress={toggleType} style={st.navBtn}>
-                <Text style={st.link}>{editSet.type === 'aprox' ? 'Marcar como efectiva' : 'Marcar como aproximación'}</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" onPress={removeSet} disabled={log.sets.length <= 1} style={st.navBtn}>
-                <Text style={[st.link, log.sets.length <= 1 && { opacity: 0.35 }]}>Quitar serie</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
 
         <View style={st.exNav}>
           <Pressable accessibilityRole="button" disabled={idx === 0} onPress={() => goExercise(idx - 1)} style={st.navBtn}>
             <Text style={[st.link, idx === 0 && { opacity: 0.35 }]}>‹ Anterior</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={removeLastSet} disabled={log.sets.length <= 1} style={st.navBtn}>
+            <Text style={[st.link, log.sets.length <= 1 && { opacity: 0.35 }]}>− Serie</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={addSet} style={st.navBtn}>
             <Text style={st.link}>+ Serie</Text>
@@ -320,7 +312,7 @@ export default function SesionScreen() {
 
       <View style={[st.bottom, { paddingBottom: 16 + insets.bottom }]}>
         {next >= 0 ? (
-          <Pressable accessibilityRole="button" onPress={markDone} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
+          <Pressable accessibilityRole="button" onPress={() => markDone(next)} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
             <Text style={st.primaryText}>{log.sets[next].type === 'aprox' ? 'Aproximación hecha' : `Serie ${log.sets.slice(0, next + 1).filter((x) => x.type !== 'aprox').length} hecha`} · iniciar descanso</Text>
           </Pressable>
         ) : isLast ? (
@@ -352,20 +344,38 @@ export default function SesionScreen() {
   );
 }
 
-function MiniStepper({ t, label, value, onDown, onUp }: { t: Theme; label: string; value: string; onDown: () => void; onUp: () => void }) {
+// Número editable con teclado (acepta coma o punto) y flechas chicas arriba y abajo.
+function NumCell({ t, text, label, onCommit, onStep, decimal, dim, flex = 1 }: { t: Theme; text: string; label: string; onCommit: (v: number) => void; onStep: (d: number) => void; decimal?: boolean; dim?: boolean; flex?: number }) {
   const st = styles(t);
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft !== null) {
+      const v = Number(draft.replace(',', '.'));
+      if (draft.trim() !== '' && Number.isFinite(v)) onCommit(v);
+    }
+    setDraft(null);
+  };
   return (
-    <View style={{ flex: 1 }}>
-      <Text style={[st.muted12, { marginBottom: 4 }]}>{label}</Text>
-      <View style={st.stepper}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Menos ${label}`} onPress={onDown} style={st.stepBtn}>
-          <Text style={st.stepSign}>−</Text>
-        </Pressable>
-        <Text style={st.stepVal}>{value}</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Más ${label}`} onPress={onUp} style={st.stepBtn}>
-          <Text style={st.stepSign}>+</Text>
-        </Pressable>
-      </View>
+    <View style={{ flex, alignItems: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Subir ${label}`} onPress={() => onStep(1)} hitSlop={4} style={st.arrow}>
+        <Text style={st.arrowText}>▲</Text>
+      </Pressable>
+      <TextInput
+        value={draft ?? text}
+        onFocus={() => setDraft(text)}
+        onChangeText={setDraft}
+        onBlur={commit}
+        onSubmitEditing={commit}
+        selectTextOnFocus
+        keyboardType={decimal ? 'decimal-pad' : 'number-pad'}
+        inputMode={decimal ? 'decimal' : 'numeric'}
+        returnKeyType="done"
+        accessibilityLabel={label}
+        style={[st.input, dim && { color: t.pending }]}
+      />
+      <Pressable accessibilityRole="button" accessibilityLabel={`Bajar ${label}`} onPress={() => onStep(-1)} hitSlop={4} style={st.arrow}>
+        <Text style={st.arrowText}>▼</Text>
+      </Pressable>
     </View>
   );
 }
@@ -382,20 +392,29 @@ const styles = (t: Theme) =>
     rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
     restBig: { fontFamily: fonts.display, fontSize: 34, color: t.text },
     restSmall: { fontFamily: fonts.bodySemi, fontSize: 16, color: t.muted },
-    bar: { height: 8, borderRadius: 4, backgroundColor: t.line, overflow: 'hidden' },
+    bar: { height: 3, borderRadius: 2, backgroundColor: t.line, overflow: 'hidden' },
     barFill: { height: '100%', borderRadius: 4, backgroundColor: brand.aqua },
     body: { padding: 20, gap: 16 },
     titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 },
     h1: { fontFamily: fonts.display, fontSize: 28, lineHeight: 31, color: t.text },
     planText: { fontFamily: fonts.body, fontSize: 13, color: t.muted, textAlign: 'right', maxWidth: 140 },
-    setRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 54, borderRadius: 14, paddingHorizontal: 10 },
+    setRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 54, borderRadius: 14, paddingHorizontal: 6, paddingVertical: 2 },
+    input: { width: '100%', textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 18, color: t.text, paddingVertical: 2, minHeight: 30 },
+    arrow: { width: '100%', height: 18, alignItems: 'center', justifyContent: 'center' },
+    arrowText: { fontSize: 9, color: t.muted },
+    ton: { width: 54, textAlign: 'center', fontFamily: fonts.bodySemi, fontSize: 13, color: t.text },
+    tonTotal: { fontFamily: fonts.displayBold, fontSize: 15, color: t.text },
+    check: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: t.line, alignItems: 'center', justifyContent: 'center' },
+    checkMark: { fontFamily: fonts.bodyBold, fontSize: 15, color: brand.ink },
+    restLine: { paddingHorizontal: 12, gap: 4 },
+    restText: { fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted },
     head: { flex: 1, textAlign: 'center', fontFamily: fonts.body, fontSize: 12, color: t.muted },
     rowNext: { backgroundColor: t.current, borderWidth: 2, borderColor: t.currentBorder },
     rowDone: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.line },
     rowPending: { borderWidth: 1, borderStyle: 'dashed', borderColor: t.line },
     cellN: { flex: 1, textAlign: 'center', fontFamily: fonts.bodySemi, fontSize: 15, color: t.muted },
     cell: { flex: 1, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 19, color: t.text },
-    prPill: { overflow: 'hidden', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: brand.orange, color: brand.ink, fontFamily: fonts.bodyBold, fontSize: 11 },
+    prPill: { overflow: 'hidden', paddingHorizontal: 4, paddingVertical: 1, borderRadius: 999, backgroundColor: brand.orange, color: brand.ink, fontFamily: fonts.bodyBold, fontSize: 9 },
     note: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, color: t.muted, paddingHorizontal: 4 },
     editCard: { borderRadius: 18, padding: 14, backgroundColor: t.current, gap: 10 },
     editTitle: { fontFamily: fonts.bodyBold, fontSize: 14, color: t.text },

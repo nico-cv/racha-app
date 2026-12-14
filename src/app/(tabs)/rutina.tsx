@@ -10,7 +10,7 @@ import { muscleGroups, MuscleGroup } from '../../catalog/muscles';
 import { updatePlannedSession, updateWeekSessions } from '../../data/program';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { CardioType, PlannedCardio, PlannedSession } from '../../data/types';
-import { plannedWeekVolume, programPosition, sessionForOption, sessionPalette, weekSessions } from '../../domain/training';
+import { effectiveDay, plannedWeekVolume, programPosition, sessionForOption, sessionPalette, startOfWeek, weekSessions } from '../../domain/training';
 import { LayoutToggle } from '../../components/LayoutToggle';
 import { brand, fonts, useTheme } from '../../theme';
 
@@ -47,6 +47,10 @@ export default function Rutina() {
   const [layout, setLayout] = useState<'columns' | 'rows'>('columns');
   const [dragging, setDragging] = useState(false);
   const [editPriority, setEditPriority] = useState(false);
+  const logged = useStore((s) => s.sessions);
+  const cardioLog = useStore((s) => s.cardioLog);
+  useStore((s) => s.reschedules);
+  const [weekStart] = useState(() => startOfWeek());
   void custom;
   void factors;
 
@@ -63,9 +67,34 @@ export default function Rutina() {
         : {},
     );
 
+  // Lo hecho esta semana aparece en el día y bloque en que se hizo, aunque fuese otro día del plan.
+  const dayMs = 86_400_000;
+  const dayOf = (ts: number) => Math.floor((ts - weekStart) / dayMs);
+  const blockOfTs = (ts: number) => {
+    const h = new Date(ts).getHours();
+    return h < 12 ? 0 : h < 18 ? 1 : 2;
+  };
+  const weekLogs = logged.filter((l) => l.finishedAt && l.startedAt >= weekStart && l.startedAt < weekStart + 7 * dayMs);
+  const plannedIds = new Set(sessions.map((x) => x.id));
+  const weekCardio = cardioLog.filter((l) => l.date >= weekStart && l.date < weekStart + 7 * dayMs);
   const items: CalItem[] = [
-    ...sessions.map((ps) => ({ id: ps.id, day: ps.day, block: ps.block, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const })),
-    ...(program?.cardio ?? []).map((c) => ({ id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
+    ...sessions.map((ps) => {
+      const log = weekLogs.find((l) => l.plannedSessionId === ps.id);
+      const base = { id: ps.id, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const };
+      if (log && !log.skipped) return { ...base, day: dayOf(log.startedAt), block: blockOfTs(log.startedAt), status: 'done' as const };
+      if (log?.skipped) return { ...base, day: effectiveDay(getState(), ps), block: ps.block, status: 'skipped' as const };
+      return { ...base, day: effectiveDay(getState(), ps), block: ps.block };
+    }),
+    ...weekLogs
+      .filter((l) => !l.skipped && (!l.plannedSessionId || !plannedIds.has(l.plannedSessionId)))
+      .map((l) => ({ id: `log:${l.id}`, day: dayOf(l.startedAt), block: blockOfTs(l.startedAt), label: l.name, kind: 'session' as const, status: 'done' as const, readonly: true })),
+    ...(program?.cardio ?? []).map((c) => {
+      const done = weekCardio.some((l) => l.plannedId === c.id || l.id.startsWith(c.id + '@'));
+      return { id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const, status: done ? ('done' as const) : undefined };
+    }),
+    ...weekCardio
+      .filter((l) => !l.plannedId && !l.id.includes('@'))
+      .map((l) => ({ id: `clog:${l.id}`, day: dayOf(l.date), block: blockOfTs(l.date), minutes: l.minutes, label: l.type, sub: `${l.minutes} min`, kind: 'cardio' as const, status: 'done' as const, readonly: true })),
   ];
 
   const onDropOption = (day: number, o: PaletteOption, block: number) => {
@@ -83,6 +112,8 @@ export default function Rutina() {
     else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
   };
   const onPressItem = (it: CalItem) => {
+    if (it.id.startsWith('log:')) return router.push(`/resumen/${it.id.slice(4)}`);
+    if (it.id.startsWith('clog:')) return router.push({ pathname: '/cardio/registro', params: { id: it.id.slice(5) } });
     if (it.kind === 'session') return router.push(`/editar-sesion/${it.id}`);
     const steps = [20, 30, 45, 60, 90];
     setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, minutes: steps[(steps.indexOf(x.minutes) + 1) % steps.length] } : x)));
@@ -136,6 +167,7 @@ export default function Rutina() {
         items={items}
         palette={sessionPalette(getState())}
         paletteBelow
+        weekStart={weekStart}
         today={today}
         onDropOption={onDropOption}
         onMoveItem={onMoveItem}

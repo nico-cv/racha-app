@@ -214,6 +214,11 @@ export default function Perfil() {
         </Row>
         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Experiencia</Text>
         <Row style={{ flexWrap: 'wrap' }}>{levels.map((l) => <Chip key={l} label={l} selected={profile.level === l} onPress={() => set({ level: l })} />)}</Row>
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Unidad de peso en el entrenamiento</Text>
+        <Row style={{ flexWrap: 'wrap' }}>
+          <Chip label="Kilos (kg)" selected={(profile.weightUnit ?? 'kg') === 'kg'} onPress={() => set({ weightUnit: 'kg' })} />
+          <Chip label="Libras (lb)" selected={profile.weightUnit === 'lb'} onPress={() => set({ weightUnit: 'lb' })} />
+        </Row>
         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Equipo disponible</Text>
         <Row style={{ flexWrap: 'wrap' }}>{equipments.map((x) => <Chip key={x} label={x} selected={profile.equipment === x} onPress={() => set({ equipment: x })} />)}</Row>
         <View style={{ flexDirection: 'row', gap: 8 }}>

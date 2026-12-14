@@ -39,6 +39,9 @@ export default function RootLayout() {
         <Stack.Screen name="crear-rutina" options={{ title: "Crear rutina" }} />
         <Stack.Screen name="ejercicio/nuevo" options={{ title: "Nuevo ejercicio" }} />
         <Stack.Screen name="editar-sesion/[id]" options={{ title: "Editar sesión" }} />
+        <Stack.Screen name="cardio/index" options={{ title: "" }} />
+        <Stack.Screen name="cardio/hacer" options={{ title: "Hacer cardio" }} />
+        <Stack.Screen name="cardio/registro" options={{ title: "Bitácora" }} />
       </Stack>
       <ConfirmHost />
     </>

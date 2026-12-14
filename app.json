@@ -37,6 +37,13 @@
             "backgroundColor": "#0B0B0C"
           }
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "recordAudioAndroid": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "racha",
