@@ -1,42 +1,117 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { Body, Button, Card, Chip, H1, Label, Row, Screen, Stepper, fmtDay, fmtKg } from '../../components/ui';
+import { Body, Button, Card, Chip, H1, Label, Pill, Row, Screen, Stepper, fmtDay, fmtKg } from '../../components/ui';
 import { resetState, setState, uid, useStore } from '../../data/store';
 import { router } from 'expo-router';
-import type { Goal, Level, Measurement, Profile } from '../../data/types';
-import { fonts, useTheme } from '../../theme';
+import type { Evaluation, EvaluationMode, Goal, Level, Profile } from '../../data/types';
+import { brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
 
 const goals: Goal[] = ['Hipertrofia', 'Fuerza', 'Recomposición / pérdida de grasa', 'Resistencia muscular', 'Potencia / atlético', 'Salud general'];
 const levels: Level[] = ['principiante', 'intermedio', 'avanzado'];
 const zones = ['hombro', 'rodilla', 'zona lumbar', 'codo', 'muñeca'];
 const equipments: Profile['equipment'][] = ['gimnasio completo', 'gimnasio básico', 'casa'];
-const methods: Measurement['method'][] = ['manual', 'bioimpedancia', 'pliegues', 'otro'];
+const slots = ['mañana', 'tarde', 'noche'];
+const dayMs = 86_400_000;
+
+// Solo para mostrar cómo se verá una evaluación hecha por el coach.
+const sample: Evaluation[] = [
+  { id: 'ej-2', date: Date.now() - 3 * dayMs, mode: 'presencial', coach: 'Coach Racha', weightKg: 78.4, bodyFatPct: 17.2, muscleMassKg: 36.1, visceralFat: 7, waistCm: 84, hipCm: 98, armCm: 36.5, thighCm: 58, restingHr: 62, notes: 'Buen avance en masa muscular. Mantener volumen de piernas y sumar 1 sesión de cardio suave.' },
+  { id: 'ej-1', date: Date.now() - 45 * dayMs, mode: 'presencial', coach: 'Coach Racha', weightKg: 79.6, bodyFatPct: 19, muscleMassKg: 35.2, visceralFat: 8, waistCm: 87, hipCm: 99, armCm: 35.5, thighCm: 57, restingHr: 66, notes: '' },
+];
+
+const metrics: { key: keyof Evaluation; label: string; unit: string; better: 'up' | 'down' }[] = [
+  { key: 'weightKg', label: 'Peso', unit: 'kg', better: 'down' },
+  { key: 'bodyFatPct', label: 'Grasa', unit: '%', better: 'down' },
+  { key: 'muscleMassKg', label: 'Masa muscular', unit: 'kg', better: 'up' },
+  { key: 'visceralFat', label: 'Grasa visceral', unit: '', better: 'down' },
+  { key: 'waistCm', label: 'Cintura', unit: 'cm', better: 'down' },
+  { key: 'hipCm', label: 'Cadera', unit: 'cm', better: 'down' },
+  { key: 'armCm', label: 'Brazo', unit: 'cm', better: 'up' },
+  { key: 'thighCm', label: 'Muslo', unit: 'cm', better: 'up' },
+  { key: 'restingHr', label: 'Pulso en reposo', unit: 'lpm', better: 'down' },
+];
+
+function EvaluationView({ list, example }: { list: Evaluation[]; example?: boolean }) {
+  const t = useTheme();
+  const [ev, prev] = [...list].sort((a, b) => b.date - a.date);
+  return (
+    <View style={{ gap: 10 }}>
+      <Row style={{ justifyContent: 'space-between' }}>
+        <View>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>Evaluación del {fmtDay(ev.date)}</Text>
+          <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>{ev.mode === 'presencial' ? 'Presencial · Maipú' : 'Online'} · {ev.coach}</Text>
+        </View>
+        {example ? <Pill label="Ejemplo" tone="muted" /> : null}
+      </Row>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {metrics.map((m) => {
+          const v = ev[m.key] as number | null;
+          if (v === null || v === undefined) return null;
+          const p = prev ? (prev[m.key] as number | null) : null;
+          const d = p === null || p === undefined ? null : Math.round((v - p) * 10) / 10;
+          const good = d !== null && d !== 0 && (d > 0) === (m.better === 'up');
+          return (
+            <View key={m.key} style={{ width: '31%', flexGrow: 1, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: t.line, gap: 2 }}>
+              <Text style={{ fontFamily: fonts.body, fontSize: 11, color: t.muted }}>{m.label}</Text>
+              <Text style={{ fontFamily: fonts.displayBold, fontSize: 18, color: t.text }}>
+                {fmtKg(v)}
+                <Text style={{ fontFamily: fonts.body, fontSize: 11, color: t.muted }}>{m.unit ? ` ${m.unit}` : ''}</Text>
+              </Text>
+              {d !== null ? (
+                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: d === 0 ? t.muted : good ? brand.aquaStrong : brand.orange }}>
+                  {d === 0 ? '=' : `${d > 0 ? '+' : '−'}${fmtKg(Math.abs(d))}`}
+                </Text>
+              ) : null}
+            </View>
+          );
+        })}
+      </View>
+      {prev ? <Body muted style={{ fontSize: 11 }}>Diferencia contra la evaluación del {fmtDay(prev.date)}.</Body> : null}
+      {ev.notes ? (
+        <View style={{ padding: 10, borderRadius: 12, backgroundColor: t.bg }}>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Nota del coach</Text>
+          <Body style={{ fontSize: 13 }}>{ev.notes}</Body>
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 export default function Perfil() {
   const t = useTheme();
   const profile = useStore((s) => s.profile);
   const measurements = useStore((s) => s.measurements);
+  const evaluations = useStore((s) => s.evaluations);
+  const request = useStore((s) => s.evaluationRequest);
   const last = [...measurements].sort((a, b) => b.date - a.date)[0];
-  const [w, setW] = useState(last?.weightKg ?? 75);
-  const [fat, setFat] = useState<number | null>(last?.bodyFatPct ?? null);
-  const [method, setMethod] = useState<Measurement['method']>('manual');
-  const [adding, setAdding] = useState(false);
+  const [mode, setMode] = useState<EvaluationMode>('presencial');
+  const [when, setWhen] = useState('tarde');
+  const [showSample, setShowSample] = useState(false);
 
   if (!profile) return null;
 
   const set = (p: Partial<Profile>) => setState((s) => (s.profile ? { profile: { ...s.profile, ...p } } : {}));
   const toggleZone = (z: string) => set({ injuries: profile.injuries.includes(z) ? profile.injuries.filter((x) => x !== z) : [...profile.injuries, z] });
 
-  const saveMeasurement = () => {
-    setState((s) => ({ measurements: [...s.measurements, { id: uid('med'), date: Date.now(), weightKg: w, bodyFatPct: fat, method }] }));
-    setAdding(false);
-  };
+  const weight = last?.weightKg ?? 75;
+  const fat = last?.bodyFatPct ?? null;
+  // Los datos manuales se guardan como la medición de hoy (una por día).
+  const setManual = (p: { weightKg?: number; bodyFatPct?: number | null }) =>
+    setState((s) => {
+      const today = new Date().toDateString();
+      const sorted = [...s.measurements].sort((a, b) => b.date - a.date);
+      const base = sorted[0];
+      const same = sorted.find((m) => m.method === 'manual' && new Date(m.date).toDateString() === today);
+      const next = { id: same?.id ?? uid('med'), date: Date.now(), method: 'manual' as const, weightKg: base?.weightKg ?? 75, bodyFatPct: base?.bodyFatPct ?? null, ...p };
+      return { measurements: same ? s.measurements.map((m) => (m.id === same.id ? next : m)) : [...s.measurements, next] };
+    });
 
-  const removeMeasurement = (m: Measurement) =>
-    confirmAction('¿Borrar esta medición?', `${fmtKg(m.weightKg)} kg del ${fmtDay(m.date)}`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Borrar', style: 'destructive', onPress: () => setState((s) => ({ measurements: s.measurements.filter((x) => x.id !== m.id) })) },
+  const askEvaluation = () => setState({ evaluationRequest: { id: uid('sol'), createdAt: Date.now(), mode, when } });
+  const cancelRequest = () =>
+    confirmAction('¿Cancelar la solicitud?', 'Puedes volver a pedir una evaluación cuando quieras.', [
+      { text: 'No', style: 'cancel' },
+      { text: 'Cancelar solicitud', style: 'destructive', onPress: () => setState({ evaluationRequest: null }) },
     ]);
 
   const input = { fontFamily: fonts.bodyMedium, fontSize: 16, color: t.text, backgroundColor: t.bg, borderColor: t.line, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, height: 48 };
@@ -61,50 +136,8 @@ export default function Perfil() {
       </Row>
 
       <Card>
-        <Label>Mediciones</Label>
-        {adding ? (
-          <View style={{ gap: 10 }}>
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Stepper label="Peso (kg)" value={fmtKg(w)} onDown={() => setW((x) => Math.max(30, x - 0.1))} onUp={() => setW((x) => x + 0.1)} />
-              <Stepper label="% grasa (opcional)" value={fat === null ? '—' : fmtKg(fat)} onDown={() => setFat((x) => (x === null || x <= 3 ? null : x - 0.5))} onUp={() => setFat((x) => (x === null ? 18 : x + 0.5))} />
-            </View>
-            <Row style={{ flexWrap: 'wrap' }}>{methods.map((m) => <Chip key={m} label={m} selected={method === m} onPress={() => setMethod(m)} />)}</Row>
-            <Button title="Guardar medición" onPress={saveMeasurement} />
-            <Button title="Cancelar" kind="ghost" onPress={() => setAdding(false)} />
-          </View>
-        ) : (
-          <Button title="+ Nueva medición" kind="secondary" onPress={() => setAdding(true)} />
-        )}
-        {[...measurements].sort((a, b) => b.date - a.date).slice(0, 10).map((m) => (
-          <Pressable key={m.id} onLongPress={() => removeMeasurement(m)} accessibilityHint="Mantén presionado para borrar">
-            <Row style={{ justifyContent: 'space-between', paddingVertical: 4 }}>
-              <Body muted style={{ fontSize: 13 }}>{fmtDay(m.date)}</Body>
-              <Body>
-                {fmtKg(m.weightKg)} kg{m.bodyFatPct !== null ? ` · ${fmtKg(m.bodyFatPct)} %` : ''}
-              </Body>
-            </Row>
-          </Pressable>
-        ))}
-        <Stepper
-          label="Peso objetivo (kg)"
-          value={profile.targetWeightKg ? fmtKg(profile.targetWeightKg) : '—'}
-          onDown={() => set({ targetWeightKg: Math.max(30, (profile.targetWeightKg ?? w) - 0.5) })}
-          onUp={() => set({ targetWeightKg: (profile.targetWeightKg ?? w) + 0.5 })}
-        />
-      </Card>
-
-      <Card>
-        <Label>Datos</Label>
+        <Label>Datos personales</Label>
         <TextInput value={profile.name} onChangeText={(name) => set({ name })} placeholder="Nombre" placeholderTextColor={t.pending} style={input} accessibilityLabel="Nombre" />
-        <TextInput
-          value={profile.heightCm ? String(profile.heightCm) : ''}
-          onChangeText={(v) => set({ heightCm: Number(v.replace(/\D/g, '')) || null })}
-          placeholder="Estatura (cm)"
-          keyboardType="number-pad"
-          placeholderTextColor={t.pending}
-          style={input}
-          accessibilityLabel="Estatura en centímetros"
-        />
         <TextInput
           value={profile.birthDate ?? ''}
           onChangeText={(v) => set({ birthDate: v || null })}
@@ -116,6 +149,59 @@ export default function Perfil() {
         <Row style={{ flexWrap: 'wrap' }}>
           {(['hombre', 'mujer', 'otro'] as const).map((x) => <Chip key={x} label={x} selected={profile.sex === x} onPress={() => set({ sex: profile.sex === x ? null : x })} />)}
         </Row>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Stepper label="Estatura (cm)" value={profile.heightCm ? String(profile.heightCm) : '—'} onDown={() => set({ heightCm: Math.max(120, (profile.heightCm ?? 171) - 1) })} onUp={() => set({ heightCm: Math.min(230, (profile.heightCm ?? 169) + 1) })} />
+          <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setManual({ weightKg: Math.max(30, Math.round((weight - 0.1) * 10) / 10) })} onUp={() => setManual({ weightKg: Math.round((weight + 0.1) * 10) / 10 })} />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Stepper label="% grasa" value={fat === null ? '—' : fmtKg(fat)} onDown={() => setManual({ bodyFatPct: fat === null || fat <= 3 ? null : fat - 0.5 })} onUp={() => setManual({ bodyFatPct: fat === null ? 18 : fat + 0.5 })} />
+          <Stepper
+            label="Peso objetivo (kg)"
+            value={profile.targetWeightKg ? fmtKg(profile.targetWeightKg) : '—'}
+            onDown={() => set({ targetWeightKg: Math.max(30, (profile.targetWeightKg ?? weight) - 0.5) })}
+            onUp={() => set({ targetWeightKg: (profile.targetWeightKg ?? weight) + 0.5 })}
+          />
+        </View>
+        <Body muted style={{ fontSize: 11 }}>Ingresados por ti{last ? ` · actualizado el ${fmtDay(last.date)}` : ''}.</Body>
+      </Card>
+
+      <Card>
+        <Label>Evaluación con coach</Label>
+        {evaluations.length ? (
+          <EvaluationView list={evaluations} />
+        ) : request ? (
+          <View style={{ gap: 8 }}>
+            <Row style={{ gap: 8 }}>
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: brand.orange }} />
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>Solicitud enviada</Text>
+            </Row>
+            <Body muted style={{ fontSize: 13 }}>
+              {request.mode === 'presencial' ? 'Presencial en Maipú' : 'Online'} · prefieres la {request.when} · pedida el {fmtDay(request.createdAt)}. Tu coach te confirmará día y hora.
+            </Body>
+            <Pressable accessibilityRole="button" onPress={cancelRequest} hitSlop={8}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted, textDecorationLine: 'underline' }}>Cancelar solicitud</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={{ gap: 10 }}>
+            <Body muted style={{ fontSize: 13 }}>Agenda una evaluación con tu coach para medir composición corporal, perímetros y más. Los resultados aparecen aquí con su fecha.</Body>
+            <Row style={{ flexWrap: 'wrap' }}>
+              <Chip label="Presencial · Maipú" selected={mode === 'presencial'} onPress={() => setMode('presencial')} />
+              <Chip label="Online" selected={mode === 'online'} onPress={() => setMode('online')} />
+            </Row>
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Horario que prefieres</Text>
+            <Row style={{ flexWrap: 'wrap' }}>{slots.map((x) => <Chip key={x} label={x} selected={when === x} onPress={() => setWhen(x)} />)}</Row>
+            <Button title="Solicitar evaluación" onPress={askEvaluation} />
+          </View>
+        )}
+        {!evaluations.length ? (
+          <>
+            <Pressable accessibilityRole="button" onPress={() => setShowSample((v) => !v)} hitSlop={8}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted, textDecorationLine: 'underline' }}>{showSample ? 'Ocultar ejemplo' : 'Ver cómo se ve una evaluación'}</Text>
+            </Pressable>
+            {showSample ? <EvaluationView list={sample} example /> : null}
+          </>
+        ) : null}
       </Card>
 
       <Card>

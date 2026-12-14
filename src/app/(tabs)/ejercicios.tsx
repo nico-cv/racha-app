@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mainGroup, normalize } from '../../components/ExercisePicker';
@@ -7,7 +8,7 @@ import { Chip, fmtKg } from '../../components/ui';
 import { muscleById, muscleGroups, MuscleGroup } from '../../catalog/muscles';
 import { useStore } from '../../data/store';
 import { bestE1rm, getAll } from '../../domain/catalogView';
-import { fonts, useTheme } from '../../theme';
+import { brand, fonts, useTheme } from '../../theme';
 
 export default function Ejercicios() {
   const t = useTheme();
@@ -28,14 +29,25 @@ export default function Ejercicios() {
     <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: insets.top + 12 }}>
       <View style={{ paddingHorizontal: 20, gap: 10 }}>
         <Text style={{ fontFamily: fonts.display, fontSize: 30, color: t.text }}>Ejercicios</Text>
-        <TextInput
-          value={q}
-          onChangeText={setQ}
-          placeholder={`Buscar entre ${all.length} ejercicios`}
-          placeholderTextColor={t.pending}
-          accessibilityLabel="Buscar ejercicio"
-          style={{ fontFamily: fonts.bodyMedium, fontSize: 16, color: t.text, backgroundColor: t.surface, borderColor: t.line, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 48 }}
-        />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            value={q}
+            onChangeText={setQ}
+            placeholder={`Buscar entre ${all.length} ejercicios`}
+            placeholderTextColor={t.pending}
+            accessibilityLabel="Buscar ejercicio"
+            style={{ flex: 1, fontFamily: fonts.bodyMedium, fontSize: 16, color: t.text, backgroundColor: t.surface, borderColor: t.line, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 48 }}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Crear ejercicio"
+            onPress={() => router.push('/ejercicio/nuevo')}
+            style={({ pressed }) => ({ height: 48, paddingHorizontal: 14, borderRadius: 14, backgroundColor: brand.aqua, flexDirection: 'row', alignItems: 'center', gap: 6, opacity: pressed ? 0.8 : 1 })}
+          >
+            <Feather name="plus" size={18} color={brand.ink} />
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: brand.ink }}>Crear</Text>
+          </Pressable>
+        </View>
         <FlatList
           horizontal
           data={[null, ...groups]}
@@ -43,17 +55,12 @@ export default function Ejercicios() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 8, paddingBottom: 4 }}
           renderItem={({ item }) => <Chip label={item ?? 'Todos'} selected={group === item} onPress={() => setGroup(item)} />}
-        />
+          />
       </View>
       <FlatList
         data={list}
         keyExtractor={(e) => e.id}
         contentContainerStyle={{ padding: 20, gap: 8 }}
-        ListFooterComponent={
-          <Pressable accessibilityRole="button" onPress={() => router.push('/ejercicio/nuevo')} style={{ padding: 16, alignItems: 'center' }}>
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text, textDecorationLine: 'underline' }}>+ Crear ejercicio propio</Text>
-          </Pressable>
-        }
         renderItem={({ item }) => {
           const best = bestE1rm(sessions, item.id);
           const secondary = item.muscles.filter((m) => m.role === 'secundario').map((m) => muscleById[m.muscle]?.name).slice(0, 3).join(', ');

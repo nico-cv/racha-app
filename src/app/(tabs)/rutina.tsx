@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Body3D } from '../../components/Body3D';
-import { Body, Button, Card, Chip, H1, H2, Label, Row, Screen, fmtKg } from '../../components/ui';
+import { Body, Button, Card, H1, H2, Label, Row, Screen, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
 import { WeekCalendar, CalItem, PaletteOption } from '../../components/WeekCalendar';
 import { confirmAction } from '../../components/confirm';
@@ -17,6 +17,28 @@ import { brand, fonts, useTheme } from '../../theme';
 const setCardio = (fn: (l: PlannedCardio[]) => PlannedCardio[]) =>
   setState((s) => (s.program ? { program: { ...s.program, cardio: fn(s.program.cardio ?? []) } } : {}));
 
+// Para priorizar un grupo conviene 10 a 20 series semanales, con al menos 4 donde sea el músculo principal.
+function priorityTip(total: number, direct: number): { ok: boolean; text: string } {
+  if (total < 10) return { ok: false, text: `suma ${Math.ceil(10 - total)} para priorizarlo (10–20)` };
+  if (direct < 4) return { ok: false, text: 'agrega series donde sea el principal' };
+  if (total > 20) return { ok: false, text: 'mucho volumen, cuida la recuperación' };
+  return { ok: true, text: 'bien para priorizarlo' };
+}
+
+function SmallChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: selected ? brand.aqua : 'transparent', borderWidth: 1, borderColor: selected ? brand.aqua : t.line }}
+    >
+      <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: selected ? brand.ink : t.text }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export default function Rutina() {
   const t = useTheme();
   const program = useStore((s) => s.program);
@@ -24,6 +46,7 @@ export default function Rutina() {
   const factors = useStore((s) => s.personalFactors);
   const [layout, setLayout] = useState<'columns' | 'rows'>('columns');
   const [dragging, setDragging] = useState(false);
+  const [editPriority, setEditPriority] = useState(false);
   void custom;
   void factors;
 
@@ -72,7 +95,6 @@ export default function Rutina() {
     ]);
   };
 
-  const lows = volume.filter((g) => priority.includes(g.group) && g.total < 8);
 
   if (!program) {
     return (
@@ -126,19 +148,37 @@ export default function Rutina() {
       <Card>
         <Label>Tu cuerpo en este microciclo</Label>
         <Body3D volume={volume} />
-      </Card>
-
-      <Card>
-        <Label>Músculos prioritarios</Label>
-        <Body muted style={{ fontSize: 13 }}>Hasta 3 grupos que quieres desarrollar más. Te avisamos si les falta volumen.</Body>
-        <Row style={{ flexWrap: 'wrap' }}>
-          {muscleGroups.map((g) => <Chip key={g} label={g} selected={priority.includes(g)} onPress={() => togglePriority(g)} />)}
-        </Row>
-        {lows.length ? (
-          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>
-            Prioridad con poco volumen: {lows.map((g) => `${g.group} (${fmtKg(g.total)})`).join(', ')}. Para crecer conviene 8 o más series por semana.
-          </Text>
-        ) : null}
+        <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: t.line, paddingTop: 10 }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>PRIORIDAD (máx. 3)</Text>
+            <Pressable accessibilityRole="button" onPress={() => setEditPriority((v) => !v)} hitSlop={8}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.text, textDecorationLine: 'underline' }}>{editPriority ? 'Listo' : priority.length ? 'Cambiar' : 'Elegir'}</Text>
+            </Pressable>
+          </Row>
+          {editPriority ? (
+            <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+              {muscleGroups.map((g) => (
+                <SmallChip key={g} label={g} selected={priority.includes(g)} onPress={() => togglePriority(g)} />
+              ))}
+            </Row>
+          ) : null}
+          {priority.length === 0 && !editPriority ? (
+            <Body muted style={{ fontSize: 12 }}>Sin músculos prioritarios.</Body>
+          ) : null}
+          {priority.map((g) => {
+            const v = volume.find((x) => x.group === g);
+            const tip = priorityTip(v?.total ?? 0, v?.direct ?? 0);
+            return (
+              <Row key={g} style={{ gap: 6 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tip.ok ? brand.aqua : brand.orange }} />
+                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>{g}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, flex: 1 }}>
+                  {fmtKg(v?.total ?? 0)} series · {tip.text}
+                </Text>
+              </Row>
+            );
+          })}
+        </View>
       </Card>
 
       <Card>

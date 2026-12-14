@@ -214,9 +214,10 @@ export default function Hoy() {
           <Pressable
             accessibilityRole="button"
             onPress={() => start(null)}
-            style={({ pressed }) => ({ height: 56, borderRadius: 18, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}
+            style={({ pressed }) => ({ alignSelf: 'center', flexDirection: 'row', gap: 8, height: 44, paddingHorizontal: 20, borderRadius: 22, borderWidth: 1.5, borderColor: brand.orange, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
           >
-            <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: brand.ink }}>Entrenamiento libre</Text>
+            <Feather name="plus" size={16} color={brand.orange} />
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text }}>Entrenamiento personalizado</Text>
           </Pressable>
         </View>
       ) : null}

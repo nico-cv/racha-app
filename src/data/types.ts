@@ -118,3 +118,30 @@ export type LoggedSession = {
   note: string;
   exercises: LoggedExercise[];
 };
+
+// Evaluación física hecha por el coach (presencial en Maipú u online).
+export type EvaluationMode = 'presencial' | 'online';
+
+export type Evaluation = {
+  id: string;
+  date: number;
+  mode: EvaluationMode;
+  coach: string;
+  weightKg: number;
+  bodyFatPct: number;
+  muscleMassKg: number | null;
+  visceralFat: number | null;
+  waistCm: number | null;
+  hipCm: number | null;
+  armCm: number | null;
+  thighCm: number | null;
+  restingHr: number | null;
+  notes: string;
+};
+
+export type EvaluationRequest = {
+  id: string;
+  createdAt: number;
+  mode: EvaluationMode;
+  when: string; // preferencia de horario: "mañana", "tarde" o "noche"
+};
