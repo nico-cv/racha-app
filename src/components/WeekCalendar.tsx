@@ -1,5 +1,6 @@
 import { ComponentRef, useEffect, useRef, useState } from 'react';
 import { PanResponder, Pressable, Text, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 import { brand, fonts, useTheme } from '../theme';
 
 // Calendario de la semana (lunes a domingo). Las opciones de la paleta y lo ya puesto se arrastran a un día.
@@ -24,6 +25,8 @@ export function WeekCalendar({
   onRemoveItem,
   onDragging,
   today,
+  layout = 'columns',
+  paletteBelow,
 }: {
   items: CalItem[];
   palette?: PaletteOption[];
@@ -33,6 +36,8 @@ export function WeekCalendar({
   onRemoveItem?: (item: CalItem) => void;
   onDragging?: (on: boolean) => void;
   today?: number;
+  layout?: 'columns' | 'rows';
+  paletteBelow?: boolean;
 }) {
   const t = useTheme();
   const rootRef = useRef<ComponentRef<typeof View>>(null);
@@ -87,14 +92,12 @@ export function WeekCalendar({
     },
   };
 
-  return (
-    <View ref={rootRef} style={{ gap: 10 }}>
-      {palette?.length ? (
+  const paletteBlock = palette?.length ? (
         <View style={{ gap: 8 }}>
           {(['session', 'cardio'] as const).map((kind) => (
             <View key={kind} style={{ gap: 6 }}>
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
-                {kind === 'session' ? 'Entrenamientos · arrastra a un día (máx. 2 por día)' : 'Cardio · no cuenta como día de rutina'}
+                {kind === 'session' ? 'Entrenamientos · arrastra a un día (máx. 2 por día)' : 'Cardio y deportes · no cuentan como día de rutina'}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {palette.filter((o) => o.kind === kind).map((o) => (
@@ -115,8 +118,74 @@ export function WeekCalendar({
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.text }}>Ahora toca el + del día donde va {picked.label}.</Text>
           ) : null}
         </View>
-      ) : null}
+      ) : null;
 
+  return (
+    <View ref={rootRef} style={{ gap: 10 }}>
+      {!paletteBelow ? paletteBlock : null}
+      {layout === 'columns' ? (
+        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
+          <View style={{ flexDirection: 'row' }}>
+            {short.map((name, d) => {
+              const here = items.filter((i) => i.day === d);
+              const over = drag?.over === d;
+              const blocked = over && !canPlace(d, drag!.kind);
+              const rest = !here.some((i) => i.kind === 'session');
+              return (
+                <View
+                  key={d}
+                  ref={(r) => {
+                    rowRefs.current[d] = r;
+                  }}
+                  style={{
+                    flex: 1,
+                    minHeight: 150,
+                    borderLeftWidth: d ? 1 : 0,
+                    borderLeftColor: t.line,
+                    backgroundColor: over ? (blocked ? 'rgba(255,74,28,0.18)' : t.current) : today === d ? t.surface : 'transparent',
+                    paddingBottom: 6,
+                  }}
+                >
+                  <View style={{ height: 30, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.line }}>
+                    <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+                  </View>
+                  <View style={{ padding: 3, gap: 4 }}>
+                    {here.map((i) => (
+                      <Placed key={i.id} item={i} compact handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
+                    ))}
+                    {rest ? (
+                      <View accessibilityLabel="Descanso" style={{ alignItems: 'center', marginTop: 6 }}>
+                        <Feather name="moon" size={13} color={t.pending} />
+                      </View>
+                    ) : null}
+                    {picked ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Poner ${picked.label} el ${dayNames[d]}`}
+                        onPress={() => {
+                          place(d, { option: picked });
+                          setPicked(null);
+                        }}
+                        style={{ height: 32, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: t.currentBorder, alignItems: 'center', justifyContent: 'center' }}
+                      >
+                        <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: t.text }}>+</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+          {items.some((i) => i.day === null) ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 6, flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: t.line }}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Sin día</Text>
+              {items.filter((i) => i.day === null).map((i) => (
+                <Placed key={i.id} item={i} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : (
       <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
         {short.map((name, d) => {
           const here = items.filter((i) => i.day === d);
@@ -174,6 +243,8 @@ export function WeekCalendar({
           </View>
         ) : null}
       </View>
+      )}
+      {paletteBelow ? paletteBlock : null}
       {note ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: brand.orange }}>{note}</Text> : null}
 
       {drag ? (
@@ -245,9 +316,23 @@ function Draggable({ label, kind, selected, handlers, payload, onTap }: { label:
   );
 }
 
-function Placed({ item, handlers, onPress, onRemove }: { item: CalItem; handlers?: Handlers; onPress?: () => void; onRemove?: () => void }) {
+function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem; handlers?: Handlers; onPress?: () => void; onRemove?: () => void; compact?: boolean }) {
   const t = useTheme();
   const pan = useDrag(item.label, item.kind, { item }, handlers, onPress);
+  if (compact) {
+    return (
+      <View>
+        <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
+          <Tag label={item.label} sub={item.sub} kind={item.kind} compact />
+        </View>
+        {onRemove ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.label}`} onPress={onRemove} hitSlop={8} style={{ position: 'absolute', top: -5, right: -4, width: 18, height: 18, borderRadius: 9, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ fontFamily: fonts.bodyBold, fontSize: 11, color: t.text }}>×</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
+  }
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
@@ -262,14 +347,15 @@ function Placed({ item, handlers, onPress, onRemove }: { item: CalItem; handlers
   );
 }
 
-function Tag({ label, sub, kind, selected, lifted }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean }) {
+function Tag({ label, sub, kind, selected, lifted, compact }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean }) {
   const t = useTheme();
   const session = kind === 'session';
   return (
     <View
       style={{
-        paddingHorizontal: 12,
-        minHeight: 38,
+        paddingHorizontal: compact ? 2 : 12,
+        paddingVertical: compact ? 6 : 0,
+        minHeight: compact ? 44 : 38,
         justifyContent: 'center',
         borderRadius: 12,
         backgroundColor: session ? brand.aqua : 'transparent',
@@ -284,8 +370,8 @@ function Tag({ label, sub, kind, selected, lifted }: { label: string; sub?: stri
         shadowOffset: { width: 0, height: 6 },
       }}
     >
-      <Text style={{ fontFamily: fonts.bodyBold, fontSize: 13, color: session ? brand.ink : t.text }}>{label}</Text>
-      {sub ? <Text style={{ fontFamily: fonts.body, fontSize: 11, color: session ? brand.ink : t.muted }}>{sub}</Text> : null}
+      <Text numberOfLines={compact ? 2 : 1} style={{ fontFamily: fonts.bodyBold, fontSize: compact ? (label.length > 6 ? 8.5 : 10) : 13, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.text }}>{label}</Text>
+      {sub && !(compact && kind === 'session') ? <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: compact ? 8.5 : 11, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.muted }}>{sub}</Text> : null}
     </View>
   );
 }

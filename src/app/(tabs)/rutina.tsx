@@ -2,23 +2,17 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Body3D } from '../../components/Body3D';
-import { Body, Button, Card, Chip, H1, H2, Label, Pill, Row, Screen, fmtKg } from '../../components/ui';
+import { Body, Button, Card, Chip, H1, H2, Label, Row, Screen, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
 import { WeekCalendar, CalItem, PaletteOption } from '../../components/WeekCalendar';
 import { confirmAction } from '../../components/confirm';
 import { muscleGroups, MuscleGroup } from '../../catalog/muscles';
-import { templates } from '../../catalog/templates';
 import { updatePlannedSession, updateWeekSessions } from '../../data/program';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { CardioType, PlannedCardio, PlannedSession } from '../../data/types';
-import { cardioTypes, plannedWeekVolume, programPosition, sessionFromTemplate, weekSessions } from '../../domain/training';
+import { plannedWeekVolume, programPosition, sessionForOption, sessionPalette, weekSessions } from '../../domain/training';
+import { LayoutToggle } from '../../components/LayoutToggle';
 import { brand, fonts, useTheme } from '../../theme';
-
-const palette: PaletteOption[] = [
-  { key: 'blank', label: 'En blanco', kind: 'session' },
-  ...templates.map((tp) => ({ key: `t:${tp.id}`, label: tp.name, kind: 'session' as const })),
-  ...cardioTypes.map((c) => ({ key: `c:${c}`, label: c, kind: 'cardio' as const })),
-];
 
 const setCardio = (fn: (l: PlannedCardio[]) => PlannedCardio[]) =>
   setState((s) => (s.program ? { program: { ...s.program, cardio: fn(s.program.cardio ?? []) } } : {}));
@@ -28,7 +22,7 @@ export default function Rutina() {
   const program = useStore((s) => s.program);
   const custom = useStore((s) => s.customExercises);
   const factors = useStore((s) => s.personalFactors);
-  const [adding, setAdding] = useState(false);
+  const [layout, setLayout] = useState<'columns' | 'rows'>('columns');
   const [dragging, setDragging] = useState(false);
   void custom;
   void factors;
@@ -53,8 +47,11 @@ export default function Rutina() {
 
   const onDropOption = (day: number, o: PaletteOption) => {
     if (o.kind === 'cardio') return setCardio((l) => [...l, { id: uid('cd'), day, type: o.key.slice(2) as CardioType, minutes: 30 }]);
-    const ses: PlannedSession =
-      o.key === 'blank' ? { id: uid('ps'), name: `Sesión ${sessions.length + 1}`, day, exercises: [] } : { ...sessionFromTemplate(getState(), o.key.slice(2)), day };
+    const base = sessionForOption(getState(), o.key);
+    const taken = new Set(sessions.map((x) => x.name));
+    let name = base.name;
+    for (let n = 2; taken.has(name); n++) name = `${base.name} ${n}`;
+    const ses: PlannedSession = { ...base, name, day };
     updateWeekSessions((l) => [...l, ses]);
     if (o.key === 'blank') router.push(`/editar-sesion/${ses.id}`);
   };
@@ -92,42 +89,39 @@ export default function Rutina() {
 
   return (
     <Screen scrollEnabled={!dragging}>
-      <H1>Rutina</H1>
-      <Card>
-        <Row style={{ justifyContent: 'space-between' }}>
-          <Label>Mesociclo{program.mesoGoal ? ` · ${program.mesoGoal}` : ''}</Label>
-          {pos ? <Pill label={`Semana ${pos.micro} de ${pos.total}`} tone="aqua" /> : null}
-        </Row>
-        <Body>
-          {new Set(sessions.filter((x) => x.day !== null).map((x) => x.day)).size} días de rutina{program.microGoal ? ` · ${program.microGoal}` : ''}
-          {program.cardio?.length ? ` · ${program.cardio.length} de cardio` : ''}
-        </Body>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <H1>Rutina</H1>
         {pos ? (
-          <View style={{ flexDirection: 'row', gap: 4 }}>
-            {Array.from({ length: pos.total }, (_, i) => (
-              <View key={i} style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: i < pos.micro - 1 || pos.finished ? brand.aqua : i === pos.micro - 1 ? brand.orange : t.line }} />
-            ))}
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
+              {program.mesoGoal ? `${program.mesoGoal[0].toUpperCase()}${program.mesoGoal.slice(1)} · ` : ''}semana {pos.micro} de {pos.total}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 3 }}>
+              {Array.from({ length: pos.total }, (_, i) => (
+                <View key={i} style={{ width: 14, height: 5, borderRadius: 3, backgroundColor: i < pos.micro - 1 || pos.finished ? brand.aqua : i === pos.micro - 1 ? brand.orange : t.line }} />
+              ))}
+            </View>
           </View>
         ) : null}
-      </Card>
+      </Row>
 
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Label>Microciclo</Label>
-        <Pressable accessibilityRole="button" onPress={() => setAdding(!adding)} hitSlop={8}>
-          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{adding ? 'Listo' : '+ Agregar a la semana'}</Text>
-        </Pressable>
+      <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+        <Body muted style={{ flex: 1, fontSize: 13 }}>Arrastra entrenamientos a tu calendario.</Body>
+        <LayoutToggle value={layout} onChange={setLayout} />
       </Row>
       <WeekCalendar
+        layout={layout}
         items={items}
-        palette={adding ? palette : undefined}
+        palette={sessionPalette(getState())}
+        paletteBelow
         today={today}
         onDropOption={onDropOption}
         onMoveItem={onMoveItem}
         onPressItem={onPressItem}
-        onRemoveItem={adding ? onRemoveItem : undefined}
+        onRemoveItem={onRemoveItem}
         onDragging={setDragging}
       />
-      <Body muted style={{ fontSize: 12 }}>Toca un entrenamiento para ver y editar sus ejercicios. Arrástralo para cambiarlo de día.</Body>
+      <Body muted style={{ fontSize: 12 }}>Toca un entrenamiento para ver y editar sus ejercicios. Arrástralo para cambiarlo de día. Toca un cardio para cambiar sus minutos.</Body>
 
       <Card>
         <Label>Tu cuerpo en este microciclo</Label>

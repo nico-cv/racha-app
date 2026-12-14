@@ -3,6 +3,8 @@
 export type Template = { id: string; name: string; exerciseIds: string[] };
 
 export const templates: Template[] = [
+  { id: 'fullbody', name: 'Fullbody', exerciseIds: ['sentadilla', 'press-banca', 'remo-barra', 'press-militar', 'peso-muerto-rumano', 'curl-mancuernas'] },
+  { id: 'torso', name: 'Torso', exerciseIds: ['press-banca', 'remo-barra', 'press-inclinado-mancuernas', 'jalon-pecho', 'elevaciones-laterales', 'curl-mancuernas', 'extension-triceps-polea'] },
   { id: 'empuje', name: 'Empuje', exerciseIds: ['press-banca', 'press-inclinado-mancuernas', 'press-hombro-mancuernas', 'elevaciones-laterales', 'extension-triceps-polea'] },
   { id: 'tiron', name: 'Tirón', exerciseIds: ['dominadas', 'remo-barra', 'remo-polea', 'face-pull', 'curl-barra'] },
   { id: 'piernas', name: 'Piernas', exerciseIds: ['sentadilla', 'peso-muerto-rumano', 'prensa', 'curl-femoral', 'pantorrilla-de-pie'] },
@@ -27,3 +29,6 @@ export const splitByDays: Record<number, { label: string; templateIds: string[] 
   6: { label: 'Empuje / Tirón / Pierna ×2', templateIds: ['empuje', 'tiron', 'piernas', 'empuje', 'tiron', 'pierna-b'] },
   7: { label: 'Empuje / Tirón / Pierna + Torso / Pierna + Hombros y brazos', templateIds: ['empuje', 'tiron', 'piernas', 'torso-b', 'pierna-a', 'hombros', 'brazos'] },
 };
+
+// Opciones que se ofrecen para arrastrar al calendario. "Personalizado" crea una sesión en blanco.
+export const quickTemplateIds = ['fullbody', 'torso', 'piernas', 'empuje', 'tiron'];

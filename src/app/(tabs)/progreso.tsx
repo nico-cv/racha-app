@@ -24,7 +24,7 @@ export default function Progreso() {
   const planned = plannedWeekVolume(s);
   const volume = mode === 'hecho' ? logged : planned;
 
-  const finished = [...sessions].filter((x) => x.finishedAt).sort((a, b) => b.startedAt - a.startedAt);
+  const finished = [...sessions].filter((x) => x.finishedAt && !x.skipped).sort((a, b) => b.startedAt - a.startedAt);
 
   // Mejores 1RM estimados por ejercicio
   const ids = [...new Set(finished.flatMap((x) => x.exercises.map((e) => e.exerciseId)))];

@@ -16,7 +16,7 @@ export function bestE1rm(sessions: LoggedSession[], exerciseId: string) {
 
 export function historyFor(sessions: LoggedSession[], exerciseId: string) {
   return sessions
-    .filter((s) => s.finishedAt)
+    .filter((s) => s.finishedAt && !s.skipped)
     .map((s) => {
       const e = s.exercises.find((x) => x.exerciseId === exerciseId);
       const sets = e?.sets.filter((x) => x.doneAt && x.type === 'efectiva') ?? [];

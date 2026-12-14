@@ -182,6 +182,20 @@ export default function SesionScreen() {
     updateSet(editIdx, { type: editSet.type === 'aprox' ? 'efectiva' : 'aprox' });
   };
 
+  const removeExercise = () =>
+    confirmAction(`¿Quitar ${ex?.name ?? 'este ejercicio'}?`, 'Se quita de este entrenamiento con sus series anotadas.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Quitar',
+        style: 'destructive',
+        onPress: () => {
+          patchSession((s) => ({ ...s, exercises: s.exercises.filter((_, i) => i !== idx) }));
+          setExIndex(Math.max(0, idx - 1));
+          setEditing(null);
+        },
+      },
+    ]);
+
   const goExercise = (i: number) => {
     setExIndex(i);
     setEditing(null);
@@ -294,6 +308,9 @@ export default function SesionScreen() {
         <View style={st.exNav}>
           <Pressable accessibilityRole="button" onPress={() => setPicker('swap')} style={st.navBtn}>
             <Text style={st.link}>Cambiar ejercicio</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={removeExercise} style={st.navBtn}>
+            <Text style={st.link}>Quitar ejercicio</Text>
           </Pressable>
           <Pressable accessibilityRole="button" onPress={() => setPicker('add')} style={st.navBtn}>
             <Text style={st.link}>+ Ejercicio</Text>

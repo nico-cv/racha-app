@@ -5,14 +5,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Body3D } from '../components/Body3D';
 import { confirmAction } from '../components/confirm';
 import { Body, Button, Chip, H1, Label, Row } from '../components/ui';
+import { LayoutToggle } from '../components/LayoutToggle';
 import { WeekCalendar, CalItem, PaletteOption } from '../components/WeekCalendar';
+import { templates } from '../catalog/templates';
+
 import { goals } from '../catalog/goals';
 import { muscleGroups, MuscleGroup } from '../catalog/muscles';
-import { templates } from '../catalog/templates';
 import { getState, setState, uid, useStore } from '../data/store';
 import type { BlockType, CardioType, Goal, PlannedCardio } from '../data/types';
-import { cardioTypes, createProgramFromPlan, plannedWeekVolume, suggestSlots } from '../domain/training';
+import { createProgramFromPlan, plannedWeekVolume, sessionPalette, suggestSlots } from '../domain/training';
 import { brand, fonts, useTheme } from '../theme';
+
+const labelForTemplate = (id: string) => templates.find((x) => x.id === id)?.name ?? id;
 
 const phases: { id: BlockType; hint: string }[] = [
   { id: 'acumulación', hint: 'Más volumen, cargas moderadas. Construir base.' },
@@ -22,11 +26,6 @@ const phases: { id: BlockType; hint: string }[] = [
 ];
 
 type Slot = { id: string; day: number; templateId: string };
-
-const palette: PaletteOption[] = [
-  ...templates.map((tp) => ({ key: `t:${tp.id}`, label: tp.name, kind: 'session' as const })),
-  ...cardioTypes.map((c) => ({ key: `c:${c}`, label: c, kind: 'cardio' as const })),
-];
 
 export default function CrearRutina() {
   const t = useTheme();
@@ -41,6 +40,8 @@ export default function CrearRutina() {
   const [microcycles, setMicrocycles] = useState(4);
   const [mesoGoal, setMesoGoal] = useState<BlockType>('acumulación');
   const [dragging, setDragging] = useState(false);
+  const [layout, setLayout] = useState<'columns' | 'rows'>('columns');
+  const [palette] = useState<PaletteOption[]>(() => sessionPalette(getState()));
 
   const togglePriority = (g: MuscleGroup) => setPriority((p) => (p.includes(g) ? p.filter((x) => x !== g) : p.length >= 3 ? p : [...p, g]));
 
@@ -52,12 +53,12 @@ export default function CrearRutina() {
   }, [slots, priority]);
 
   const items: CalItem[] = [
-    ...slots.map((sl) => ({ id: sl.id, day: sl.day, label: templates.find((x) => x.id === sl.templateId)?.name ?? sl.templateId, kind: 'session' as const })),
+    ...slots.map((sl) => ({ id: sl.id, day: sl.day, label: palette.find((p) => p.key === sl.templateId || p.key === `t:${sl.templateId}`)?.label ?? labelForTemplate(sl.templateId), kind: 'session' as const })),
     ...cardio.map((c) => ({ id: c.id, day: c.day, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
   ];
 
   const onDropOption = (day: number, o: PaletteOption) => {
-    if (o.kind === 'session') setSlots((l) => [...l, { id: uid('sl'), day, templateId: o.key.slice(2) }]);
+    if (o.kind === 'session') setSlots((l) => [...l, { id: uid('sl'), day, templateId: o.key }]);
     else setCardio((l) => [...l, { id: uid('cd'), day, type: o.key.slice(2) as CardioType, minutes: 30 }]);
   };
   const onMoveItem = (it: CalItem, day: number) => {
@@ -111,14 +112,15 @@ export default function CrearRutina() {
       ) : step === 1 ? (
         <>
           <H1>Tu semana</H1>
-          <Body muted>Arrastra cada entrenamiento al día que quieras. Puedes poner dos el mismo día. El cardio va en cualquier día, también en los de descanso.</Body>
+          <Body muted>Arrastra entrenamientos a tu calendario. Puedes poner dos el mismo día. Cardio y deportes van en cualquier día, también en los de descanso.</Body>
           <Row style={{ flexWrap: 'wrap' }}>
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted, width: '100%' }}>Atajo: partir de una semana sugerida</Text>
             {[2, 3, 4, 5, 6].map((d) => (
               <Chip key={d} label={`${d} días`} onPress={() => setSlots(suggestSlots(d).map((x) => ({ ...x, id: uid('sl') })))} />
             ))}
           </Row>
-          <WeekCalendar items={items} palette={palette} onDropOption={onDropOption} onMoveItem={onMoveItem} onRemoveItem={onRemoveItem} onPressItem={onPressItem} onDragging={setDragging} />
+          <LayoutToggle value={layout} onChange={setLayout} />
+          <WeekCalendar layout={layout} items={items} palette={palette} onDropOption={onDropOption} onMoveItem={onMoveItem} onRemoveItem={onRemoveItem} onPressItem={onPressItem} onDragging={setDragging} />
           <Body muted style={{ fontSize: 13 }}>
             {trainingDays} {trainingDays === 1 ? 'día' : 'días'} de rutina · {slots.length} {slots.length === 1 ? 'sesión' : 'sesiones'}
             {cardio.length ? ` · ${cardio.length} de cardio (no cuentan como día de rutina; toca para cambiar los minutos)` : ''}

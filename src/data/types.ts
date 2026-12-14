@@ -61,11 +61,16 @@ export type PlannedSession = {
   exercises: PrescribedExercise[];
 };
 
-export type CardioType = 'Caminata' | 'Trote' | 'Bicicleta' | 'Elíptica' | 'Remo' | 'Natación' | 'HIIT';
+export type CardioType =
+  | 'Caminata' | 'Trote' | 'Bicicleta' | 'Elíptica' | 'Remo' | 'Natación' | 'HIIT'
+  | 'Fútbol' | 'Tenis' | 'Básquetbol' | 'Pádel';
 
 // El cardio no cuenta como día de rutina. Puede ir el mismo día de una sesión o en un día de descanso.
 export type PlannedCardio = { id: string; day: number; type: CardioType; minutes: number };
 export type LoggedCardio = { id: string; date: number; type: CardioType; minutes: number };
+
+// Cambio de día solo para una semana (la de weekStart).
+export type Reschedule = { plannedId: string; weekStart: number; day: number };
 
 export type Week = { id: string; number: number; deload: boolean; sessions: PlannedSession[] };
 export type BlockType = 'acumulación' | 'intensificación' | 'realización' | 'descarga';
@@ -108,6 +113,7 @@ export type LoggedSession = {
   name: string;
   startedAt: number;
   finishedAt: number | null;
+  skipped?: boolean; // marcada como no realizada
   rating: number | null;
   note: string;
   exercises: LoggedExercise[];

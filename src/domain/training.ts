@@ -1,6 +1,6 @@
 import { exercises as baseExercises, Exercise } from '../catalog/exercises';
 import { muscleById, MuscleGroup, muscleGroups } from '../catalog/muscles';
-import { splitByDays, templates } from '../catalog/templates';
+import { quickTemplateIds, splitByDays, templates } from '../catalog/templates';
 import { AppState, uid } from '../data/store';
 import type { BlockType, CardioType, Goal, LoggedSession, PlannedCardio, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
 
@@ -73,11 +73,15 @@ export function weekSessions(p: Program | null): PlannedSession[] {
 export function nextPlannedSession(s: AppState): PlannedSession | null {
   const list = weekSessions(s.program);
   if (!list.length) return null;
-  // Si una sesión tiene asignado el día de hoy y no se ha hecho hoy, va primero.
+  // Si una sesión tiene asignado el día de hoy (o se movió a hoy) y no se ha hecho ni saltado hoy, va primero.
   const today = (new Date().getDay() + 6) % 7;
   const doneToday = new Set(s.sessions.filter((x) => x.finishedAt && new Date(x.startedAt).toDateString() === new Date().toDateString()).map((x) => x.plannedSessionId));
-  const fixed = list.find((x) => x.day === today && !doneToday.has(x.id));
+  const fixed = list.find((x) => effectiveDay(s, x) === today && !doneToday.has(x.id));
   if (fixed) return fixed;
+  const upcoming = list
+    .filter((x) => effectiveDay(s, x) !== null && !doneThisWeek(s, x.id))
+    .sort((a, b) => ((effectiveDay(s, a)! - today + 7) % 7) - ((effectiveDay(s, b)! - today + 7) % 7))[0];
+  if (upcoming) return upcoming;
   const last = [...s.sessions].filter((x) => x.finishedAt && x.plannedSessionId).sort((a, b) => b.startedAt - a.startedAt)[0];
   const i = last ? list.findIndex((x) => x.id === last.plannedSessionId) : -1;
   return list[(i + 1) % list.length];
@@ -123,7 +127,7 @@ export function lastSetsFor(s: AppState, exerciseId: string, excludeSessionId?: 
 }
 
 export function trainedDays(s: AppState) {
-  return new Set(s.sessions.filter((x) => x.finishedAt).map((x) => new Date(x.startedAt).toDateString())).size;
+  return new Set(s.sessions.filter((x) => x.finishedAt && !x.skipped).map((x) => new Date(x.startedAt).toDateString())).size;
 }
 
 // ——— Volumen semanal por grupo muscular ———
@@ -288,7 +292,7 @@ export type ProgramPlan = {
   mesoGoal: BlockType;
 };
 
-export const cardioTypes: CardioType[] = ['Caminata', 'Trote', 'Bicicleta', 'Elíptica', 'Remo', 'Natación', 'HIIT'];
+export const cardioTypes: CardioType[] = ['Caminata', 'Trote', 'Bicicleta', 'Elíptica', 'Remo', 'Natación', 'HIIT', 'Fútbol', 'Tenis', 'Básquetbol', 'Pádel'];
 
 // Reparte el split sugerido en la semana dejando descansos entre medio.
 export function suggestSlots(days: number): CalendarSlot[] {
@@ -329,7 +333,7 @@ export function sessionsFromSlots(s: AppState, slots: CalendarSlot[]): PlannedSe
   const sorted = [...slots].sort((a, b) => a.day - b.day);
   const count: Record<string, number> = {};
   return sorted.map((slot) => {
-    const base = sessionFromTemplate(s, slot.templateId);
+    const base = sessionForOption(s, slot.templateId);
     count[slot.templateId] = (count[slot.templateId] ?? 0) + 1;
     return { ...base, day: slot.day, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
   });
@@ -379,4 +383,50 @@ export function plannedFromLogged(ses: LoggedSession, name: string, day: number 
           .map((x) => ({ type: x.type, repsMin: Math.max(1, x.reps - 2), repsMax: x.reps, kg: x.kg || null, rir: x.rir, restSec: 120 })),
       })),
   };
+}
+
+// Día que toca esta semana: el del calendario, salvo que se haya movido solo por esta semana.
+export function effectiveDay(s: AppState, ps: PlannedSession): number | null {
+  const r = s.reschedules.find((x) => x.plannedId === ps.id && x.weekStart === startOfWeek());
+  return r ? r.day : ps.day;
+}
+
+export function doneThisWeek(s: AppState, plannedId: string) {
+  const from = startOfWeek();
+  return s.sessions.some((x) => x.finishedAt && x.plannedSessionId === plannedId && x.startedAt >= from);
+}
+
+// Marca de la última vez y diferencia con la anterior, para abrir el día sabiendo qué superar.
+export function lastMarks(s: AppState, exerciseId: string) {
+  const hist = s.sessions
+    .filter((x) => x.finishedAt && !x.skipped)
+    .sort((a, b) => b.startedAt - a.startedAt)
+    .map((x) => x.exercises.find((e) => e.exerciseId === exerciseId)?.sets.filter((y) => y.doneAt && y.type === 'efectiva') ?? [])
+    .filter((sets) => sets.length);
+  const top = (sets: { kg: number; reps: number }[]) => sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a));
+  if (!hist.length) return null;
+  const last = top(hist[0]);
+  const prev = hist[1] ? top(hist[1]) : null;
+  return { kg: last.kg, reps: last.reps, dKg: prev ? last.kg - prev.kg : null, dReps: prev ? last.reps - prev.reps : null };
+}
+
+// Crea una sesión desde una opción de la paleta: plantilla ("t:id" o id), sesión propia ("u:id") o "blank".
+export function sessionForOption(s: AppState, key: string): PlannedSession {
+  if (key === 'blank') return { id: uid('ps'), name: 'Personalizado', day: null, exercises: [] };
+  if (key.startsWith('u:')) {
+    const own = weekSessions(s.program).find((x) => x.id === key.slice(2));
+    if (own) return { ...own, id: uid('ps'), exercises: own.exercises.map((pe) => ({ ...pe, id: uid('pe'), sets: pe.sets.map((x) => ({ ...x })) })) };
+  }
+  return sessionFromTemplate(s, key.startsWith('t:') ? key.slice(2) : key);
+}
+
+export function sessionPalette(s: AppState): { key: string; label: string; kind: 'session' | 'cardio' }[] {
+  const own = weekSessions(s.program);
+  const ownNames = new Set(own.map((x) => x.name));
+  return [
+    ...own.map((x) => ({ key: `u:${x.id}`, label: x.name, kind: 'session' as const })),
+    ...quickTemplateIds.map((id) => templates.find((tp) => tp.id === id)!).filter((tp) => !ownNames.has(tp.name)).map((tp) => ({ key: `t:${tp.id}`, label: tp.name, kind: 'session' as const })),
+    { key: 'blank', label: 'Personalizado', kind: 'session' as const },
+    ...cardioTypes.map((c) => ({ key: `c:${c}`, label: c, kind: 'cardio' as const })),
+  ];
 }

@@ -1,33 +1,43 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 import { RachaMark } from '../../components/RachaMark';
-import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay } from '../../components/ui';
-import { getState, setState, uid, useStore } from '../../data/store';
+import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { dayNames } from '../../components/WeekCalendar';
-import { findExercise, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
+import { updatePlannedSession } from '../../data/program';
+import { getState, setState, uid, useStore } from '../../data/store';
+import type { PlannedSession } from '../../data/types';
+import { effectiveDay, findExercise, lastMarks, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
+
+const shortDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
 export default function Hoy() {
   const t = useTheme();
   const profile = useStore((s) => s.profile);
   const program = useStore((s) => s.program);
   const sessions = useStore((s) => s.sessions);
+  const cardioLog = useStore((s) => s.cardioLog);
+  const reschedules = useStore((s) => s.reschedules);
+  const [now] = useState(() => Date.now());
+  const [moving, setMoving] = useState(false);
+  void reschedules;
   const state = getState();
   const next = nextPlannedSession(state);
   const pos = programPosition(state);
   const days = trainedDays(state);
   const open = sessions.find((s) => !s.finishedAt);
-  const cardioLog = useStore((s) => s.cardioLog);
-  const todayIdx = (new Date().getDay() + 6) % 7;
-  const todayStr = new Date().toDateString();
+  const weekStart = startOfWeek();
+  const doneThisWeek = sessions.filter((s) => s.finishedAt && !s.skipped && s.startedAt >= weekStart).length;
+  const last = [...sessions].filter((s) => s.finishedAt && !s.skipped).sort((a, b) => b.startedAt - a.startedAt)[0];
+  const todayIdx = (new Date(now).getDay() + 6) % 7;
+  const todayStr = new Date(now).toDateString();
   const cardioToday = (program?.cardio ?? []).filter((c) => c.day === todayIdx);
   const cardioDone = (id: string) => cardioLog.some((l) => l.id.startsWith(id + '@') && new Date(l.date).toDateString() === todayStr);
-  const nextLabel = next && next.day !== null && next.day !== todayIdx ? `Próxima · ${dayNames[next.day].toLowerCase()}` : 'Hoy toca';
-  const restToday = !!next && next.day !== null && next.day !== todayIdx;
-  const weekStart = startOfWeek();
-  const doneThisWeek = sessions.filter((s) => s.finishedAt && s.startedAt >= weekStart).length;
-  const last = [...sessions].filter((s) => s.finishedAt).sort((a, b) => b.startedAt - a.startedAt)[0];
+  const nextDay = next ? effectiveDay(state, next) : null;
+  const isToday = !!next && (nextDay === null || nextDay === todayIdx);
+  const others = weekSessions(program).filter((x) => x.id !== next?.id);
 
   const start = (plannedId: string | null) => {
     const s = getState();
@@ -37,12 +47,20 @@ export default function Hoy() {
     router.push(`/sesion/${ls.id}`);
   };
 
-  const [now] = useState(() => Date.now());
+  const skip = (ps: PlannedSession) =>
+    setState((st) => ({
+      sessions: [...st.sessions, { id: uid('ls'), plannedSessionId: ps.id, name: ps.name, startedAt: Date.now(), finishedAt: Date.now(), skipped: true, rating: null, note: '', exercises: [] }],
+    }));
+
+  const moveTo = (ps: PlannedSession, day: number) => {
+    setState((st) => ({ reschedules: [...st.reschedules.filter((r) => !(r.plannedId === ps.id && r.weekStart === weekStart)), { plannedId: ps.id, weekStart, day }] }));
+    setMoving(false);
+  };
+
   const weekDays = Array.from({ length: 7 }, (_, i) => {
     const dayStart = weekStart + i * 86400000;
-    const trained = sessions.some((s) => s.finishedAt && s.startedAt >= dayStart && s.startedAt < dayStart + 86400000);
-    const isToday = now >= dayStart && now < dayStart + 86400000;
-    return { label: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i], trained, isToday };
+    const trained = sessions.some((s) => s.finishedAt && !s.skipped && s.startedAt >= dayStart && s.startedAt < dayStart + 86400000);
+    return { label: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i], trained, isToday: i === todayIdx };
   });
 
   return (
@@ -57,24 +75,22 @@ export default function Hoy() {
 
       <H1>Hola{profile?.name ? `, ${profile.name}` : ''}.</H1>
 
-      <Card>
+      <Card style={{ gap: 8 }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Esta semana</Label>
-          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>{doneThisWeek} {doneThisWeek === 1 ? 'entrenamiento' : 'entrenamientos'}</Text>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>
+            {doneThisWeek} {doneThisWeek === 1 ? 'entrenamiento' : 'entrenamientos'}
+          </Text>
         </Row>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {weekDays.map((d, i) => (
             <View key={i} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-              <View style={{ width: '100%', height: 30, borderRadius: 8, backgroundColor: d.trained ? (d.isToday ? brand.orange : brand.aqua) : t.line, borderWidth: d.isToday && !d.trained ? 2 : 0, borderColor: brand.orange }} />
+              <View style={{ width: '100%', height: 26, borderRadius: 8, backgroundColor: d.trained ? (d.isToday ? brand.orange : brand.aqua) : t.line, borderWidth: d.isToday && !d.trained ? 2 : 0, borderColor: brand.orange }} />
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted }}>{d.label}</Text>
             </View>
           ))}
         </View>
       </Card>
-
-      {restToday && !open ? (
-        <Body muted>Hoy es día de descanso en tu rutina. Si quieres igual puedes entrenar.</Body>
-      ) : null}
 
       {cardioToday.map((c) => (
         <Card key={c.id} style={{ borderColor: brand.orange, borderStyle: 'dashed', borderWidth: 1.5 }}>
@@ -102,52 +118,106 @@ export default function Hoy() {
       ) : next ? (
         <Card>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Label>{nextLabel}</Label>
-            {pos ? (
-              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
-                Microciclo {pos.micro} de {pos.total} · sesión {pos.inMicro + 1} de {pos.perMicro}
-              </Text>
-            ) : null}
+            <Label>{isToday ? 'Hoy toca' : `Próxima · ${dayNames[nextDay!].toLowerCase()}`}</Label>
+            {pos ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Semana {pos.micro} de {pos.total}</Text> : null}
           </Row>
-          <H2>{next.name}</H2>
-          <View style={{ gap: 4 }}>
+          {!isToday ? <Body muted style={{ fontSize: 13 }}>Hoy es descanso en tu rutina. Si quieres, igual puedes entrenar.</Body> : null}
+
+          <Row style={{ gap: 8 }}>
+            <TextInput
+              value={next.name}
+              onChangeText={(name) => updatePlannedSession(next.id, (s) => ({ ...s, name }))}
+              accessibilityLabel="Nombre del entrenamiento"
+              style={{ flex: 1, fontFamily: fonts.display, fontSize: 24, color: t.text, paddingVertical: 4, borderBottomWidth: 1, borderBottomColor: t.line }}
+            />
+            <Feather name="edit-2" size={16} color={t.muted} />
+          </Row>
+
+          <View style={{ gap: 6 }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted }}>EJERCICIO</Text>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted }}>ÚLTIMA MARCA</Text>
+            </Row>
             {next.exercises.map((pe) => {
               const ex = findExercise(state, pe.exerciseId);
-              const work = pe.sets.filter((x) => x.type === 'efectiva');
-              const f = work[0];
+              const m = lastMarks(state, pe.exerciseId);
+              const delta = m && m.dKg !== null ? (m.dKg !== 0 ? `${m.dKg > 0 ? '+' : ''}${fmtKg(m.dKg)} kg` : m.dReps ? `${m.dReps > 0 ? '+' : ''}${m.dReps} rep` : '=') : null;
+              const up = m && ((m.dKg ?? 0) > 0 || ((m.dKg ?? 0) === 0 && (m.dReps ?? 0) > 0));
+              const down = m && ((m.dKg ?? 0) < 0 || ((m.dKg ?? 0) === 0 && (m.dReps ?? 0) < 0));
               return (
                 <Row key={pe.id} style={{ justifyContent: 'space-between' }}>
                   <Body style={{ flex: 1 }}>{ex?.name ?? pe.exerciseId}</Body>
-                  <Body muted style={{ fontSize: 13 }}>{work.length} × {f ? `${f.repsMin}–${f.repsMax}` : '—'}</Body>
+                  {m ? (
+                    <Row style={{ gap: 6 }}>
+                      <Text style={{ fontFamily: fonts.displayBold, fontSize: 14, color: t.text }}>{fmtKg(m.kg)}×{m.reps}</Text>
+                      {delta ? (
+                        <Text style={{ fontFamily: fonts.bodyBold, fontSize: 11, color: up ? brand.aquaStrong : down ? brand.orange : t.muted, minWidth: 44, textAlign: 'right' }}>{delta}</Text>
+                      ) : null}
+                    </Row>
+                  ) : (
+                    <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.pending }}>primera vez</Text>
+                  )}
                 </Row>
               );
             })}
+            {!next.exercises.length ? <Body muted>Sin ejercicios todavía.</Body> : null}
           </View>
+
           <Button title="Empezar sesión" onPress={() => start(next.id)} style={{ marginTop: 6 }} />
-          {pos?.finished ? <Body muted style={{ fontSize: 13 }}>Terminaste el mesociclo. Puedes seguir con esta rutina o crear el siguiente.</Body> : null}
+          <Row style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+            <Link label="Editar ejercicios" onPress={() => router.push(`/editar-sesion/${next.id}`)} />
+            <Link label="Cambiar de día" onPress={() => setMoving(!moving)} />
+            <Link label="No realizado" onPress={() => skip(next)} />
+          </Row>
+          {moving ? (
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Mover solo esta semana a:</Text>
+              <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+                {shortDays.map((d, i) =>
+                  i === nextDay ? null : (
+                    <Pressable key={d} accessibilityRole="button" onPress={() => moveTo(next, i)} style={{ paddingHorizontal: 12, height: 36, borderRadius: 18, borderWidth: 1, borderColor: t.line, justifyContent: 'center', opacity: i < todayIdx ? 0.4 : 1 }}>
+                      <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text }}>{d}</Text>
+                    </Pressable>
+                  ),
+                )}
+              </Row>
+            </View>
+          ) : null}
         </Card>
       ) : (
-        <View style={{ gap: 12 }}>
-          <Card onPress={() => start(null)} accessibilityLabel="Empezar entrenamiento" style={{ backgroundColor: brand.aqua, borderColor: brand.aqua }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 24, color: brand.ink }}>Empezar entrenamiento</Text>
-            <Text style={{ fontFamily: fonts.body, fontSize: 14, color: brand.ink }}>Anota ejercicios y series sobre la marcha. Al terminar puedes guardarlo como rutina.</Text>
-          </Card>
-          <Card onPress={() => router.push('/crear-rutina')} accessibilityLabel="Crear rutina">
-            <H2>Crear rutina</H2>
-            <Body muted>Define tu microciclo (días, músculos prioritarios, objetivo) y tu mesociclo.</Body>
-          </Card>
-        </View>
+        <Card onPress={() => router.push('/crear-rutina')} accessibilityLabel="Crear rutina">
+          <H2>Crear rutina</H2>
+          <Body muted>Arma tu semana en un calendario: entrenamientos, cardio y deportes.</Body>
+        </Card>
       )}
 
-      {next && !open ? (
-        <View style={{ gap: 8 }}>
-          <Label>Otra opción</Label>
-          <Row style={{ flexWrap: 'wrap' }}>
-            {weekSessions(program).filter((x) => x.id !== next.id).map((x) => (
-              <Button key={x.id} title={x.name} kind="secondary" onPress={() => start(x.id)} style={{ minHeight: 44 }} />
-            ))}
-            <Button title="Entrenamiento libre" kind="ghost" onPress={() => start(null)} />
-          </Row>
+      {!open ? (
+        <View style={{ gap: 10 }}>
+          {others.length ? (
+            <>
+              <Label>¿Prefieres otro entrenamiento hoy?</Label>
+              {others.map((x) => (
+                <Card key={x.id} onPress={() => start(x.id)} accessibilityLabel={`Empezar ${x.name}`} style={{ paddingVertical: 12 }}>
+                  <Row style={{ justifyContent: 'space-between' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: t.text }}>{x.name}</Text>
+                      <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }} numberOfLines={1}>
+                        {x.exercises.map((pe) => findExercise(state, pe.exerciseId)?.name).filter(Boolean).join(' · ') || 'Sin ejercicios'}
+                      </Text>
+                    </View>
+                    <Feather name="play" size={18} color={t.text} />
+                  </Row>
+                </Card>
+              ))}
+            </>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => start(null)}
+            style={({ pressed }) => ({ height: 56, borderRadius: 18, backgroundColor: brand.orange, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.85 : 1 })}
+          >
+            <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: brand.ink }}>Entrenamiento libre</Text>
+          </Pressable>
         </View>
       ) : null}
 
@@ -161,5 +231,14 @@ export default function Hoy() {
         </Card>
       ) : null}
     </Screen>
+  );
+}
+
+function Link({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={6} style={{ paddingVertical: 6 }}>
+      <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{label}</Text>
+    </Pressable>
   );
 }
