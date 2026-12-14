@@ -10,7 +10,7 @@ import { updateWeekSessions } from '../../data/program';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function Resumen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fin } = useLocalSearchParams<{ id: string; fin?: string }>();
   const t = useTheme();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [register, setRegister] = useState(false);
@@ -55,8 +55,20 @@ export default function Resumen() {
     else router.replace('/');
   };
 
+  // Si se terminó por error, se puede volver a la sesión y seguir anotando.
+  const back = () => {
+    if (fin) {
+      setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, finishedAt: null } : x)) }));
+      router.replace(`/sesion/${session.id}`);
+    } else if (router.canGoBack()) router.back();
+    else router.replace('/');
+  };
+
   return (
     <Screen>
+      <Pressable accessibilityRole="button" onPress={back} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 4 }}>
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>‹ {fin ? 'Volver a la sesión' : 'Volver'}</Text>
+      </Pressable>
       <Row style={{ justifyContent: 'space-between' }}>
         <RachaMark size={40} />
         <Pill label={fmtDay(session.startedAt)} tone="muted" />

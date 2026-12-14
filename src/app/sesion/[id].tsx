@@ -98,7 +98,16 @@ export default function SesionScreen() {
       return;
     }
     patchSession((s) => ({ ...s, finishedAt: Date.now() }));
-    router.replace(`/resumen/${session.id}`);
+    router.replace({ pathname: '/resumen/[id]', params: { id: session.id, fin: '1' } });
+  };
+
+  const askFinish = () => {
+    const pending = session.exercises.some((e) => e.sets.some((x) => !x.doneAt));
+    if (!pending) return finish();
+    confirmAction('¿Terminar la sesión?', 'Quedan series sin marcar como hechas. No se cuentan.', [
+      { text: 'Seguir entrenando', style: 'cancel' },
+      { text: 'Terminar', onPress: finish },
+    ]);
   };
 
   const header = (
@@ -201,8 +210,6 @@ export default function SesionScreen() {
     ? `${workPlan.length} × ${workPlan[0].repsMin}–${workPlan[0].repsMax} · RIR ${workPlan[0].rir} · ${restSec} s`
     : `${restSec} s descanso`;
 
-  // Serie hecha cuyo descanso aún no se toma (y la siguiente sigue pendiente).
-  const restDue = next > 0 && log.sets[next - 1].doneAt && log.sets[next - 1].restSec == null ? next - 1 : -1;
   const exTonnage = log.sets.filter((x) => x.doneAt && x.type === 'efectiva').reduce((n, x) => n + tonnageKg(ex, x.kg, x.reps, bw), 0);
   let workN = 0;
 
@@ -270,17 +277,32 @@ export default function SesionScreen() {
                     {x.doneAt ? <Text style={st.checkMark}>✓</Text> : null}
                   </Pressable>
                 </View>
-                {i < log.sets.length - 1 ? (
+                {/* Debajo de cada serie, en orden: serie hecha → comenzar descanso → parar descanso → ¡inicia tu serie! */}
+                {!x.doneAt && i === next ? (
+                  <Pressable accessibilityRole="button" onPress={() => markDone(i)} style={({ pressed }) => [st.doneBtn, pressed && { opacity: 0.8 }]}>
+                    <Text style={st.doneBtnText}>{aprox ? 'Aproximación hecha' : `Serie ${workN} hecha`}</Text>
+                  </Pressable>
+                ) : x.doneAt && i < log.sets.length - 1 ? (
                   <RestRow
                     t={t}
                     target={restSec}
                     running={resting}
                     taken={x.restSec ?? null}
-                    canStart={!!x.doneAt && !log.sets[i + 1].doneAt && !rest}
+                    canStart={!log.sets[i + 1].doneAt && !rest}
                     nextPending={!log.sets[i + 1].doneAt}
                     onStart={() => startRest(i)}
                     onStop={stopRest}
                   />
+                ) : x.doneAt && next < 0 && i === log.sets.length - 1 ? (
+                  isLast ? (
+                    <Pressable accessibilityRole="button" onPress={finish} style={({ pressed }) => [st.doneBtn, pressed && { opacity: 0.8 }]}>
+                      <Text style={st.doneBtnText}>Terminar sesión</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable accessibilityRole="button" onPress={() => goExercise(idx + 1)} style={({ pressed }) => [st.nextBtn, pressed && { opacity: 0.8 }]}>
+                      <Text style={st.nextBtnText} numberOfLines={1}>Siguiente: {findExercise(getState(), session.exercises[idx + 1].exerciseId)?.name} ›</Text>
+                    </Pressable>
+                  )
                 ) : null}
               </View>
             );
@@ -321,38 +343,10 @@ export default function SesionScreen() {
             <Text style={st.link}>+ Ejercicio</Text>
           </Pressable>
         </View>
+        <Pressable accessibilityRole="button" onPress={askFinish} style={{ alignSelf: 'center', padding: 10, marginBottom: insets.bottom }}>
+          <Text style={[st.link, { color: t.muted }]}>Terminar sesión</Text>
+        </Pressable>
       </ScrollView>
-
-      <View style={[st.bottom, { paddingBottom: 16 + insets.bottom }]}>
-        {rest ? (
-          <Pressable accessibilityRole="button" onPress={stopRest} style={({ pressed }) => [st.secondary, pressed && { opacity: 0.85 }]}>
-            <Text style={st.secondaryText}>Parar descanso · {fmtClock(Math.floor((now - rest.at) / 1000))}</Text>
-          </Pressable>
-        ) : restDue >= 0 ? (
-          <Pressable accessibilityRole="button" onPress={() => startRest(restDue)} style={({ pressed }) => [st.secondary, pressed && { opacity: 0.85 }]}>
-            <Text style={st.secondaryText}>Comenzar descanso</Text>
-          </Pressable>
-        ) : next >= 0 ? (
-          <Pressable accessibilityRole="button" onPress={() => markDone(next)} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
-            <Text style={st.primaryText}>{log.sets[next].type === 'aprox' ? 'Aproximación hecha' : `Serie ${log.sets.slice(0, next + 1).filter((x) => x.type !== 'aprox').length} hecha`}</Text>
-          </Pressable>
-        ) : isLast ? (
-          <Pressable accessibilityRole="button" onPress={finish} style={({ pressed }) => [st.primary, pressed && { opacity: 0.85 }]}>
-            <Text style={st.primaryText}>Terminar sesión</Text>
-          </Pressable>
-        ) : (
-          <Pressable accessibilityRole="button" onPress={() => goExercise(idx + 1)} style={st.secondary}>
-            <Text style={st.secondaryText} numberOfLines={1}>
-              Siguiente: {findExercise(getState(), session.exercises[idx + 1].exerciseId)?.name} ›
-            </Text>
-          </Pressable>
-        )}
-        {next >= 0 || !isLast ? (
-          <Pressable accessibilityRole="button" onPress={finish} style={{ alignSelf: 'center', padding: 6 }}>
-            <Text style={st.link}>Terminar sesión</Text>
-          </Pressable>
-        ) : null}
-      </View>
 
       <ExercisePicker
         visible={!!picker}
@@ -401,11 +395,7 @@ function RestRow({ t, target, running, taken, canStart, nextPending, onStart, on
       </View>
     );
   }
-  return (
-    <View style={st.restLine}>
-      <Text style={[st.restText, { color: t.pending }]}>Descanso · {fmtClock(target)}</Text>
-    </View>
-  );
+  return null;
 }
 
 // Número editable con teclado (acepta coma o punto) y flechas chicas arriba y abajo.
@@ -474,6 +464,10 @@ const styles = (t: Theme) =>
     restText: { fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted },
     restBtn: { paddingHorizontal: 10, height: 26, borderRadius: 13, borderWidth: 1, borderColor: brand.aqua, justifyContent: 'center' },
     restBtnText: { fontFamily: fonts.bodySemi, fontSize: 11, color: t.text },
+    doneBtn: { height: 40, borderRadius: 12, backgroundColor: brand.aqua, alignItems: 'center', justifyContent: 'center', marginHorizontal: 4 },
+    doneBtnText: { fontFamily: fonts.bodyBold, fontSize: 14, color: brand.ink },
+    nextBtn: { height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: brand.aqua, alignItems: 'center', justifyContent: 'center', marginHorizontal: 4, paddingHorizontal: 10 },
+    nextBtnText: { fontFamily: fonts.bodySemi, fontSize: 14, color: t.text },
     goText: { fontFamily: fonts.bodyBold, fontSize: 12, color: brand.orange },
     head: { flex: 1, textAlign: 'center', fontFamily: fonts.body, fontSize: 12, color: t.muted },
     rowNext: { backgroundColor: t.current, borderWidth: 2, borderColor: t.currentBorder },

@@ -9,8 +9,8 @@ import { brand, fonts, useTheme } from '../theme';
 export const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const short = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
-// status: hecho u omitido esta semana. readonly: registro ya hecho (no se arrastra ni se quita).
-export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number; order?: number; status?: 'done' | 'skipped'; readonly?: boolean };
+// status: hecho u omitido esta semana. readonly: no se arrastra ni se quita. locked: ya hecho, solo se mueve dentro del mismo día.
+export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number; order?: number; status?: 'done' | 'skipped'; readonly?: boolean; locked?: boolean };
 export type PaletteOption = { key: string; label: string; kind: 'session' | 'cardio' };
 type Rect = { x: number; y: number; w: number; h: number };
 type Cell = { day: number; block: number };
@@ -83,7 +83,7 @@ export function WeekCalendar({
   const [picked, setPicked] = useState<PaletteOption | null>(null);
   const [note, setNote] = useState<{ text: string; warn: boolean } | null>(null);
 
-  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && !i.readonly && i.id !== except);
+  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && !i.readonly && !i.locked && i.id !== except);
 
   const cellItems = (d: number, b: number) =>
     items
@@ -126,7 +126,8 @@ export function WeekCalendar({
 
   const place = (c: Cell, what: { option?: PaletteOption; item?: CalItem }, at?: number) => {
     const kind = what.option?.kind ?? what.item!.kind;
-    const err = problem(c, kind, what.item?.id);
+    if (what.item?.locked && what.item.day !== c.day) return setNote({ text: 'Lo que ya hiciste no se cambia de día. Puedes moverlo dentro del mismo día o borrarlo.', warn: true });
+    const err = what.item?.locked ? null : problem(c, kind, what.item?.id);
     if (err) return setNote({ text: err, warn: true });
     const other = kind === 'session' ? sessionsOn(c.day, what.item?.id)[0] : undefined;
     setNote(other && Math.abs(other.block - c.block) === 1 ? { text: 'Consejo: en doble sesión conviene mañana y noche, así recuperas entre ambas.', warn: false } : null);

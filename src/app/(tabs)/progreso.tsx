@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BodyMap } from '../../components/BodyMap';
+import { CardioLogList } from '../../components/CardioLogList';
 import { Body, Card, Chip, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
 import { getState, useStore } from '../../data/store';
@@ -128,6 +129,9 @@ export default function Progreso() {
       ) : (
         <Body muted>Cuando termines tu primera sesión, aparece aquí.</Body>
       )}
+
+      <Label>Bitácora de cardio</Label>
+      <CardioLogList />
     </Screen>
   );
 }

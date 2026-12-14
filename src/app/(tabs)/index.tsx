@@ -4,7 +4,6 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
-import { dayNames } from '../../components/WeekCalendar';
 import { updatePlannedSession } from '../../data/program';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { PlannedSession } from '../../data/types';
@@ -35,10 +34,12 @@ export default function Hoy() {
   const last = [...sessions].filter((s) => s.finishedAt && !s.skipped).sort((a, b) => b.startedAt - a.startedAt)[0];
   const todayIdx = (new Date(now).getDay() + 6) % 7;
   const todayStr = new Date(now).toDateString();
+  const trainedToday = sessions.some((x) => x.finishedAt && !x.skipped && new Date(x.startedAt).toDateString() === todayStr);
   const cardioToday = (program?.cardio ?? []).filter((c) => c.day === todayIdx);
   const nextDay = next ? effectiveDay(state, next) : null;
   const isToday = !!next && (nextDay === null || nextDay === todayIdx);
-  const others = weekSessions(program).filter((x) => x.id !== next?.id);
+  // Si hoy no toca nada, no se muestra la próxima: se pregunta si quiere entrenar igual.
+  const others = weekSessions(program).filter((x) => !(isToday && x.id === next?.id));
 
   const start = (plannedId: string | null) => {
     const s = getState();
@@ -100,13 +101,12 @@ export default function Hoy() {
           <Body muted>Empezaste {fmtDay(open.startedAt)}. Puedes seguir donde quedaste.</Body>
           <Button title="Continuar" onPress={() => router.push(`/sesion/${open.id}`)} />
         </Card>
-      ) : next ? (
+      ) : next && isToday ? (
         <Card>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Label>{isToday ? 'Hoy toca' : `Próxima · ${dayNames[nextDay!].toLowerCase()}`}</Label>
+            <Label>Hoy toca</Label>
             {pos ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Semana {pos.micro} de {pos.total}</Text> : null}
           </Row>
-          {!isToday ? <Body muted style={{ fontSize: 13 }}>Hoy es descanso en tu rutina. Si quieres, igual puedes entrenar.</Body> : null}
 
           <Row style={{ gap: 8 }}>
             <TextInput
@@ -169,7 +169,7 @@ export default function Hoy() {
             </View>
           ) : null}
         </Card>
-      ) : (
+      ) : next ? null : (
         <Card onPress={() => router.push('/crear-rutina')} accessibilityLabel="Crear rutina">
           <H2>Crear rutina</H2>
           <Body muted>Arma tu semana en un calendario: entrenamientos, cardio y deportes.</Body>
@@ -180,7 +180,8 @@ export default function Hoy() {
         <View style={{ gap: 10 }}>
           {others.length ? (
             <>
-              <Label>¿Prefieres otro entrenamiento hoy?</Label>
+              <Label>{isToday ? '¿Prefieres otro entrenamiento hoy?' : '¿Quieres entrenar hoy?'}</Label>
+              {!isToday ? <Body muted style={{ fontSize: 13 }}>{trainedToday ? 'Ya entrenaste hoy. Si quieres, puedes hacer otro.' : 'Hoy es descanso en tu rutina. Si quieres, elige uno.'}</Body> : null}
               {others.map((x) => (
                 <Card key={x.id} onPress={() => start(x.id)} accessibilityLabel={`Empezar ${x.name}`} style={{ paddingVertical: 12 }}>
                   <Row style={{ justifyContent: 'space-between' }}>
@@ -234,7 +235,7 @@ export default function Hoy() {
       })}
       <Pressable accessibilityRole="button" onPress={() => router.push('/cardio')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', padding: 6 }}>
         <Feather name="activity" size={15} color={t.muted} />
-        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{cardioToday.length ? 'Otro cardio y bitácora' : 'Hacer cardio · bitácora'}</Text>
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{cardioToday.length ? 'Otro cardio' : 'Hacer cardio'}</Text>
       </Pressable>
 
       {last ? (

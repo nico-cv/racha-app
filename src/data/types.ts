@@ -82,6 +82,8 @@ export type LoggedCardio = {
   kcal?: number | null;
   avgHr?: number | null;
   result?: string; // deportes: resultado del partido
+  calBlock?: number;
+  calOrder?: number;
   note?: string;
 };
 
@@ -130,6 +132,8 @@ export type LoggedSession = {
   name: string;
   startedAt: number;
   finishedAt: number | null;
+  calBlock?: number; // bloque y orden en el calendario, si el usuario lo movió dentro del día
+  calOrder?: number;
   skipped?: boolean; // marcada como no realizada
   rating: number | null;
   note: string;
