@@ -25,7 +25,7 @@ const phases: { id: BlockType; hint: string }[] = [
   { id: 'descarga', hint: 'Bajar el volumen para recuperar.' },
 ];
 
-type Slot = { id: string; day: number; templateId: string };
+type Slot = { id: string; day: number; block?: number; templateId: string };
 
 export default function CrearRutina() {
   const t = useTheme();
@@ -53,26 +53,26 @@ export default function CrearRutina() {
   }, [slots, priority]);
 
   const items: CalItem[] = [
-    ...slots.map((sl) => ({ id: sl.id, day: sl.day, label: palette.find((p) => p.key === sl.templateId || p.key === `t:${sl.templateId}`)?.label ?? labelForTemplate(sl.templateId), kind: 'session' as const })),
-    ...cardio.map((c) => ({ id: c.id, day: c.day, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
+    ...slots.map((sl) => ({ id: sl.id, day: sl.day, block: sl.block, label: palette.find((p) => p.key === sl.templateId || p.key === `t:${sl.templateId}`)?.label ?? labelForTemplate(sl.templateId), kind: 'session' as const })),
+    ...cardio.map((c) => ({ id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
   ];
 
-  const onDropOption = (day: number, o: PaletteOption) => {
-    if (o.kind === 'session') setSlots((l) => [...l, { id: uid('sl'), day, templateId: o.key }]);
-    else setCardio((l) => [...l, { id: uid('cd'), day, type: o.key.slice(2) as CardioType, minutes: 30 }]);
+  const onDropOption = (day: number, o: PaletteOption, block: number) => {
+    if (o.kind === 'session') setSlots((l) => [...l, { id: uid('sl'), day, block, templateId: o.key }]);
+    else setCardio((l) => [...l, { id: uid('cd'), day, block, type: o.key.slice(2) as CardioType, minutes: 30 }]);
   };
-  const onMoveItem = (it: CalItem, day: number) => {
-    if (it.kind === 'session') setSlots((l) => l.map((x) => (x.id === it.id ? { ...x, day } : x)));
-    else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day } : x)));
+  const onMoveItem = (it: CalItem, day: number, block: number) => {
+    if (it.kind === 'session') setSlots((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
+    else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
   };
   const onRemoveItem = (it: CalItem) => {
     if (it.kind === 'session') setSlots((l) => l.filter((x) => x.id !== it.id));
     else setCardio((l) => l.filter((x) => x.id !== it.id));
   };
-  // Tocar un cardio cambia sus minutos: 20 → 30 → 45 → 60 → 20
+  // Tocar un cardio cambia sus minutos: 20 → 30 → 45 → 60 → 90 → 20
   const onPressItem = (it: CalItem) => {
     if (it.kind !== 'cardio') return;
-    const steps = [20, 30, 45, 60];
+    const steps = [20, 30, 45, 60, 90];
     setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, minutes: steps[(steps.indexOf(x.minutes) + 1) % steps.length] } : x)));
   };
 
@@ -112,7 +112,7 @@ export default function CrearRutina() {
       ) : step === 1 ? (
         <>
           <H1>Tu semana</H1>
-          <Body muted>Arrastra entrenamientos a tu calendario. Puedes poner dos el mismo día. Cardio y deportes van en cualquier día, también en los de descanso.</Body>
+          <Body muted>Arrastra entrenamientos a tu calendario. Cada día tiene mañana, tarde y noche: puedes poner dos el mismo día en bloques distintos (mejor mañana y noche). Cardio y deportes van en cualquier día, también en los de descanso.</Body>
           <Row style={{ flexWrap: 'wrap' }}>
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted, width: '100%' }}>Atajo: partir de una semana sugerida</Text>
             {[2, 3, 4, 5, 6].map((d) => (

@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { Body, Button, Card, Chip, Label, Row, Screen, Stepper, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
+import { blockNames } from '../../components/WeekCalendar';
 import type { Exercise } from '../../catalog/exercises';
 import { updatePlannedSession, updateWeekSessions } from '../../data/program';
 import { getState, useStore } from '../../data/store';
@@ -83,6 +84,14 @@ export default function EditarSesion() {
       <Row style={{ flexWrap: 'wrap' }}>
         {dayNames.map((d, i) => <Chip key={d} label={d} selected={ses.day === i} onPress={() => patch((s) => ({ ...s, day: s.day === i ? null : i }))} />)}
       </Row>
+      {ses.day !== null ? (
+        <Row style={{ flexWrap: 'wrap' }}>
+          {blockNames.map((bn, b) => {
+            const taken = weekSessions(getState().program).some((x) => x.id !== ses.id && x.day === ses.day && x.block === b);
+            return <Chip key={bn} label={taken ? `${bn} (ocupado)` : bn} selected={(ses.block ?? 1) === b} onPress={() => (taken ? undefined : patch((s) => ({ ...s, block: b })))} />;
+          })}
+        </Row>
+      ) : null}
 
       <Label>Ejercicios</Label>
       {ses.exercises.map((pe, i) => {

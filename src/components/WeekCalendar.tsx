@@ -9,15 +9,44 @@ import { brand, fonts, useTheme } from '../theme';
 export const dayNames = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 const short = ['LUN', 'MAR', 'MIÉ', 'JUE', 'VIE', 'SÁB', 'DOM'];
 
-export type CalItem = { id: string; day: number | null; label: string; kind: 'session' | 'cardio'; sub?: string };
+export type CalItem = { id: string; day: number | null; block?: number; label: string; kind: 'session' | 'cardio'; sub?: string; minutes?: number };
 export type PaletteOption = { key: string; label: string; kind: 'session' | 'cardio' };
 type Rect = { x: number; y: number; w: number; h: number };
-type Drag = { label: string; kind: 'session' | 'cardio'; x: number; y: number; over: number | null };
+type Cell = { day: number; block: number };
+type Drag = { label: string; kind: 'session' | 'cardio'; x: number; y: number; over: Cell | null };
 
 export const MAX_SESSIONS_PER_DAY = 2;
+// Cada día se divide en tres bloques de unas 4 a 6 horas.
+export const blockNames = ['Mañana', 'Tarde', 'Noche'];
+const blockIcons = ['sunrise', 'sun', 'moon'] as const;
+const blockHours = ['6–12 h', '12–18 h', '18–23 h'];
+
+// Altura proporcional a la duración: 60 minutos = alto de un entrenamiento.
+const SESSION_H = 44;
+const cardioHeight = (min = 30, compact = true) => Math.max(compact ? 16 : 22, Math.round((min / 60) * (compact ? SESSION_H : 40)));
+
+// Bloque donde se dibuja cada cosa. Lo antiguo sin bloque: entrenamiento a la tarde
+// (o mañana y noche si hay dos ese día) y cardio a la mañana.
+export function withBlocks(items: CalItem[]): (CalItem & { block: number })[] {
+  const used = new Map<string, boolean>();
+  const out = items.map((i) => (i.block !== undefined ? { ...i, block: i.block } : null));
+  items.forEach((i) => {
+    if (i.block !== undefined && i.kind === 'session' && i.day !== null) used.set(`${i.day}-${i.block}`, true);
+  });
+  items.forEach((i, k) => {
+    if (out[k]) return;
+    if (i.kind === 'cardio' || i.day === null) return void (out[k] = { ...i, block: 0 });
+    const many = items.filter((x) => x.kind === 'session' && x.day === i.day).length > 1;
+    const order = many ? [0, 2, 1] : [1, 2, 0];
+    const b = order.find((x) => !used.get(`${i.day}-${x}`)) ?? 1;
+    used.set(`${i.day}-${b}`, true);
+    out[k] = { ...i, block: b };
+  });
+  return out as (CalItem & { block: number })[];
+}
 
 export function WeekCalendar({
-  items,
+  items: rawItems,
   palette,
   onDropOption,
   onMoveItem,
@@ -30,8 +59,8 @@ export function WeekCalendar({
 }: {
   items: CalItem[];
   palette?: PaletteOption[];
-  onDropOption?: (day: number, option: PaletteOption) => void;
-  onMoveItem?: (item: CalItem, day: number) => void;
+  onDropOption?: (day: number, option: PaletteOption, block: number) => void;
+  onMoveItem?: (item: CalItem, day: number, block: number) => void;
   onPressItem?: (item: CalItem) => void;
   onRemoveItem?: (item: CalItem) => void;
   onDragging?: (on: boolean) => void;
@@ -40,37 +69,43 @@ export function WeekCalendar({
   paletteBelow?: boolean;
 }) {
   const t = useTheme();
+  const items = withBlocks(rawItems);
   const rootRef = useRef<ComponentRef<typeof View>>(null);
-  const rowRefs = useRef<(ComponentRef<typeof View> | null)[]>([]);
+  const cellRefs = useRef<(ComponentRef<typeof View> | null)[]>([]);
   const rects = useRef<(Rect | null)[]>([]);
   const [origin, setOrigin] = useState({ x: 0, y: 0 });
   const [drag, setDrag] = useState<Drag | null>(null);
   const [picked, setPicked] = useState<PaletteOption | null>(null);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState<{ text: string; warn: boolean } | null>(null);
 
-  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && i.id !== except).length;
+  const sessionsOn = (d: number, except?: string) => items.filter((i) => i.day === d && i.kind === 'session' && i.id !== except);
 
-  const canPlace = (d: number, kind: 'session' | 'cardio', except?: string) => kind === 'cardio' || sessionsOn(d, except) < MAX_SESSIONS_PER_DAY;
+  const problem = (c: Cell, kind: 'session' | 'cardio', except?: string): string | null => {
+    if (kind === 'cardio') return null;
+    const same = sessionsOn(c.day, except);
+    if (same.some((i) => i.block === c.block)) return `Ya hay un entrenamiento el ${dayNames[c.day].toLowerCase()} en la ${blockNames[c.block].toLowerCase()}. Elige otro bloque.`;
+    if (same.length >= MAX_SESSIONS_PER_DAY) return `El ${dayNames[c.day].toLowerCase()} ya tiene ${MAX_SESSIONS_PER_DAY} entrenamientos. El cardio sí se puede sumar.`;
+    return null;
+  };
 
   const measure = () => {
     rootRef.current?.measureInWindow((x, y) => setOrigin({ x, y }));
-    rowRefs.current.forEach((r, i) => r?.measureInWindow((x, y, w, h) => (rects.current[i] = { x, y, w, h })));
+    cellRefs.current.forEach((r, i) => r?.measureInWindow((x, y, w, h) => (rects.current[i] = { x, y, w, h })));
   };
 
-  const dayAt = (px: number, py: number) => {
+  const cellAt = (px: number, py: number): Cell | null => {
     const i = rects.current.findIndex((r) => r && px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h);
-    return i >= 0 && i < 7 ? i : null;
+    return i >= 0 && i < 21 ? { day: Math.floor(i / 3), block: i % 3 } : null;
   };
 
-  const place = (d: number, what: { option?: PaletteOption; item?: CalItem }) => {
+  const place = (c: Cell, what: { option?: PaletteOption; item?: CalItem }) => {
     const kind = what.option?.kind ?? what.item!.kind;
-    if (!canPlace(d, kind, what.item?.id)) {
-      setNote(`El ${dayNames[d].toLowerCase()} ya tiene ${MAX_SESSIONS_PER_DAY} sesiones. El cardio sí se puede sumar.`);
-      return;
-    }
-    setNote('');
-    if (what.option) onDropOption?.(d, what.option);
-    else if (what.item) onMoveItem?.(what.item, d);
+    const err = problem(c, kind, what.item?.id);
+    if (err) return setNote({ text: err, warn: true });
+    const other = kind === 'session' ? sessionsOn(c.day, what.item?.id)[0] : undefined;
+    setNote(other && Math.abs(other.block - c.block) === 1 ? { text: 'Consejo: en doble sesión conviene mañana y noche, así recuperas entre ambas.', warn: false } : null);
+    if (what.option) onDropOption?.(c.day, what.option, c.block);
+    else if (what.item) onMoveItem?.(what.item, c.day, c.block);
   };
 
   const dragHandlers = {
@@ -79,12 +114,12 @@ export function WeekCalendar({
       onDragging?.(true);
       setDrag({ label, kind, x: px, y: py, over: null });
     },
-    move: (px: number, py: number) => setDrag((d) => (d ? { ...d, x: px, y: py, over: dayAt(px, py) } : d)),
+    move: (px: number, py: number) => setDrag((d) => (d ? { ...d, x: px, y: py, over: cellAt(px, py) } : d)),
     end: (px: number, py: number, what: { option?: PaletteOption; item?: CalItem }) => {
       onDragging?.(false);
       setDrag(null);
-      const d = dayAt(px, py);
-      if (d !== null) place(d, what);
+      const c = cellAt(px, py);
+      if (c) place(c, what);
     },
     cancel: () => {
       onDragging?.(false);
@@ -97,7 +132,7 @@ export function WeekCalendar({
           {(['session', 'cardio'] as const).map((kind) => (
             <View key={kind} style={{ gap: 6 }}>
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>
-                {kind === 'session' ? 'Entrenamientos · arrastra a un día (máx. 2 por día)' : 'Cardio y deportes · no cuentan como día de rutina'}
+                {kind === 'session' ? 'Entrenamientos · uno por bloque, máx. 2 por día' : 'Cardio y deportes · no cuentan como día de rutina'}
               </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {palette.filter((o) => o.kind === kind).map((o) => (
@@ -115,137 +150,120 @@ export function WeekCalendar({
             </View>
           ))}
           {picked ? (
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.text }}>Ahora toca el + del día donde va {picked.label}.</Text>
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.text }}>Ahora toca el + del día y bloque donde va {picked.label}.</Text>
           ) : null}
         </View>
       ) : null;
+
+  const cellBg = (c: Cell) => {
+    const over = drag?.over?.day === c.day && drag.over.block === c.block;
+    if (over) return problem(c, drag!.kind) ? 'rgba(255,74,28,0.18)' : t.current;
+    return today === c.day ? t.surface : 'transparent';
+  };
+
+  const plus = (c: Cell, round?: boolean) =>
+    picked && !problem(c, picked.kind) ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Poner ${picked.label} el ${dayNames[c.day]} en la ${blockNames[c.block].toLowerCase()}`}
+        onPress={() => {
+          place(c, { option: picked });
+          setPicked(null);
+        }}
+        style={round
+          ? { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: t.currentBorder, alignItems: 'center', justifyContent: 'center' }
+          : { height: 24, borderRadius: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: t.currentBorder, alignItems: 'center', justifyContent: 'center' }}
+      >
+        <Text style={{ fontFamily: fonts.bodyBold, fontSize: 14, color: t.text }}>+</Text>
+      </Pressable>
+    ) : null;
+
+  const placed = (i: CalItem & { block: number }, compact: boolean) => (
+    <Placed key={i.id} item={i} compact={compact} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
+  );
+  const setRef = (c: Cell) => (r: ComponentRef<typeof View> | null) => {
+    cellRefs.current[c.day * 3 + c.block] = r;
+  };
+  const unplaced = items.filter((i) => i.day === null);
 
   return (
     <View ref={rootRef} style={{ gap: 10 }}>
       {!paletteBelow ? paletteBlock : null}
       {layout === 'columns' ? (
         <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
-          <View style={{ flexDirection: 'row' }}>
-            {short.map((name, d) => {
-              const here = items.filter((i) => i.day === d);
-              const over = drag?.over === d;
-              const blocked = over && !canPlace(d, drag!.kind);
-              const rest = !here.some((i) => i.kind === 'session');
-              return (
-                <View
-                  key={d}
-                  ref={(r) => {
-                    rowRefs.current[d] = r;
-                  }}
-                  style={{
-                    flex: 1,
-                    minHeight: 150,
-                    borderLeftWidth: d ? 1 : 0,
-                    borderLeftColor: t.line,
-                    backgroundColor: over ? (blocked ? 'rgba(255,74,28,0.18)' : t.current) : today === d ? t.surface : 'transparent',
-                    paddingBottom: 6,
-                  }}
-                >
-                  <View style={{ height: 30, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: t.line }}>
-                    <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
-                  </View>
-                  <View style={{ padding: 3, gap: 4 }}>
-                    {here.map((i) => (
-                      <Placed key={i.id} item={i} compact handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
-                    ))}
-                    {rest ? (
-                      <View accessibilityLabel="Descanso" style={{ alignItems: 'center', marginTop: 6 }}>
-                        <Feather name="moon" size={13} color={t.pending} />
-                      </View>
-                    ) : null}
-                    {picked ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Poner ${picked.label} el ${dayNames[d]}`}
-                        onPress={() => {
-                          place(d, { option: picked });
-                          setPicked(null);
-                        }}
-                        style={{ height: 32, borderRadius: 10, borderWidth: 1, borderStyle: 'dashed', borderColor: t.currentBorder, alignItems: 'center', justifyContent: 'center' }}
-                      >
-                        <Text style={{ fontFamily: fonts.bodyBold, fontSize: 16, color: t.text }}>+</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                </View>
-              );
-            })}
+          <View style={{ flexDirection: 'row', height: 30, borderBottomWidth: 1, borderBottomColor: t.line }}>
+            <View style={{ width: 20 }} />
+            {short.map((name, d) => (
+              <View key={d} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: today === d ? t.surface : 'transparent' }}>
+                <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+              </View>
+            ))}
           </View>
-          {items.some((i) => i.day === null) ? (
+          {blockNames.map((bn, b) => (
+            <View key={bn} style={{ flexDirection: 'row', borderTopWidth: b ? 1 : 0, borderTopColor: t.line, borderStyle: 'dashed' }}>
+              <View accessibilityLabel={`${bn}, ${blockHours[b]}`} style={{ width: 20, alignItems: 'center', paddingTop: 8 }}>
+                <Feather name={blockIcons[b]} size={11} color={t.pending} />
+              </View>
+              {short.map((_, d) => {
+                const c = { day: d, block: b };
+                return (
+                  <View key={d} ref={setRef(c)} style={{ flex: 1, minHeight: 76, padding: 3, gap: 3, borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: cellBg(c) }}>
+                    {items.filter((i) => i.day === d && i.block === b).sort((x, y) => Number(x.kind === 'cardio') - Number(y.kind === 'cardio')).map((i) => placed(i, true))}
+                    {plus(c)}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+          {unplaced.length ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 6, flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: t.line }}>
               <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Sin día</Text>
-              {items.filter((i) => i.day === null).map((i) => (
-                <Placed key={i.id} item={i} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
-              ))}
+              {unplaced.map((i) => placed(i, false))}
             </View>
           ) : null}
         </View>
       ) : (
-      <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
-        {short.map((name, d) => {
-          const here = items.filter((i) => i.day === d);
-          const over = drag?.over === d;
-          const blocked = over && !canPlace(d, drag!.kind);
-          const rest = !here.some((i) => i.kind === 'session');
-          return (
-            <View
-              key={d}
-              ref={(r) => {
-                rowRefs.current[d] = r;
-              }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                minHeight: 56,
-                paddingVertical: 6,
-                paddingRight: 8,
-                borderTopWidth: d ? 1 : 0,
-                borderTopColor: t.line,
-                backgroundColor: over ? (blocked ? 'rgba(255,74,28,0.18)' : t.current) : today === d ? t.surface : 'transparent',
-              }}
-            >
-              <View style={{ width: 52, alignItems: 'center' }}>
-                <Text style={{ fontFamily: fonts.display, fontSize: 12, letterSpacing: 1, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+        <View style={{ borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' }}>
+          <View style={{ flexDirection: 'row', height: 28, alignItems: 'center', borderBottomWidth: 1, borderBottomColor: t.line }}>
+            <View style={{ width: 44 }} />
+            {blockNames.map((bn, b) => (
+              <View key={bn} style={{ flex: 1, flexDirection: 'row', gap: 4, alignItems: 'center', justifyContent: 'center' }}>
+                <Feather name={blockIcons[b]} size={11} color={t.muted} />
+                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted }}>{bn}</Text>
               </View>
-              <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                {here.map((i) => (
-                  <Placed key={i.id} item={i} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
-                ))}
-                {rest ? <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.pending }}>Descanso</Text> : null}
-              </View>
-              {picked ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Poner ${picked.label} el ${dayNames[d]}`}
-                  onPress={() => {
-                    place(d, { option: picked });
-                    setPicked(null);
-                  }}
-                  style={{ width: 36, height: 36, borderRadius: 18, borderWidth: 1, borderColor: t.currentBorder, alignItems: 'center', justifyContent: 'center' }}
-                >
-                  <Text style={{ fontFamily: fonts.bodyBold, fontSize: 18, color: t.text }}>+</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          );
-        })}
-        {items.some((i) => i.day === null) ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 6, flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: t.line }}>
-            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted, width: 44 }}>Sin día</Text>
-            {items.filter((i) => i.day === null).map((i) => (
-              <Placed key={i.id} item={i} handlers={onMoveItem ? dragHandlers : undefined} onPress={onPressItem ? () => onPressItem(i) : undefined} onRemove={onRemoveItem ? () => onRemoveItem(i) : undefined} />
             ))}
           </View>
-        ) : null}
-      </View>
+          {short.map((name, d) => (
+            <View key={d} style={{ flexDirection: 'row', minHeight: 58, borderTopWidth: d ? 1 : 0, borderTopColor: t.line, backgroundColor: today === d ? t.surface : 'transparent' }}>
+              <View style={{ width: 44, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontFamily: fonts.display, fontSize: 11, letterSpacing: 0.5, color: today === d ? brand.orange : t.muted }}>{name}</Text>
+              </View>
+              {blockNames.map((bn, b) => {
+                const c = { day: d, block: b };
+                return (
+                  <View key={bn} ref={setRef(c)} style={{ flex: 1, padding: 4, gap: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', borderLeftWidth: 1, borderLeftColor: t.line, backgroundColor: cellBg(c) }}>
+                    {items.filter((i) => i.day === d && i.block === b).map((i) => placed(i, false))}
+                    {plus(c, true)}
+                  </View>
+                );
+              })}
+            </View>
+          ))}
+          {unplaced.length ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, gap: 6, flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: t.line }}>
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: t.muted }}>Sin día</Text>
+              {unplaced.map((i) => placed(i, false))}
+            </View>
+          ) : null}
+        </View>
       )}
+      {layout === 'columns' ? (
+        <Text style={{ fontFamily: fonts.body, fontSize: 11, color: t.muted }}>
+          Cada día tiene mañana, tarde y noche. El alto del cardio va según sus minutos. En doble sesión se recomienda mañana y noche.
+        </Text>
+      ) : null}
       {paletteBelow ? paletteBlock : null}
-      {note ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: brand.orange }}>{note}</Text> : null}
+      {note ? <Text style={{ fontFamily: fonts.bodySemi, fontSize: 12, color: note.warn ? brand.orange : t.text }}>{note.text}</Text> : null}
 
       {drag ? (
         <View
@@ -323,7 +341,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
     return (
       <View>
         <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
-          <Tag label={item.label} sub={item.sub} kind={item.kind} compact />
+          <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} compact />
         </View>
         {onRemove ? (
           <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.label}`} onPress={onRemove} hitSlop={8} style={{ position: 'absolute', top: -5, right: -4, width: 18, height: 18, borderRadius: 9, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
@@ -336,7 +354,7 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
       <View {...pan} accessibilityRole="button" accessibilityLabel={onPress ? `Abrir ${item.label}` : item.label}>
-        <Tag label={item.label} sub={item.sub} kind={item.kind} />
+        <Tag label={item.label} sub={item.sub} kind={item.kind} minutes={item.minutes} />
       </View>
       {onRemove ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Quitar ${item.label}`} onPress={onRemove} hitSlop={8} style={{ marginLeft: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: t.line, alignItems: 'center', justifyContent: 'center' }}>
@@ -347,15 +365,20 @@ function Placed({ item, handlers, onPress, onRemove, compact }: { item: CalItem;
   );
 }
 
-function Tag({ label, sub, kind, selected, lifted, compact }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean }) {
+function Tag({ label, sub, kind, selected, lifted, compact, minutes }: { label: string; sub?: string; kind: 'session' | 'cardio'; selected?: boolean; lifted?: boolean; compact?: boolean; minutes?: number }) {
   const t = useTheme();
   const session = kind === 'session';
+  // El cardio ya puesto en el calendario mide según sus minutos.
+  const h = !session && minutes ? cardioHeight(minutes, !!compact) : undefined;
+  const tiny = h !== undefined && h < 30;
   return (
     <View
       style={{
         paddingHorizontal: compact ? 2 : 12,
-        paddingVertical: compact ? 6 : 0,
-        minHeight: compact ? 44 : 38,
+        paddingVertical: h !== undefined ? 0 : compact ? 6 : 0,
+        minHeight: h !== undefined ? undefined : compact ? SESSION_H : 38,
+        height: h,
+        overflow: 'hidden',
         justifyContent: 'center',
         borderRadius: 12,
         backgroundColor: session ? brand.aqua : 'transparent',
@@ -370,8 +393,8 @@ function Tag({ label, sub, kind, selected, lifted, compact }: { label: string; s
         shadowOffset: { width: 0, height: 6 },
       }}
     >
-      <Text numberOfLines={compact ? 2 : 1} style={{ fontFamily: fonts.bodyBold, fontSize: compact ? (label.length > 6 ? 8.5 : 10) : 13, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.text }}>{label}</Text>
-      {sub && !(compact && kind === 'session') ? <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: compact ? 8.5 : 11, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.muted }}>{sub}</Text> : null}
+      <Text numberOfLines={compact && !tiny ? 2 : 1} style={{ fontFamily: fonts.bodyBold, fontSize: compact ? (tiny && label.length > 6 ? 7 : label.length > 6 || tiny ? 8 : 10) : tiny ? 11 : 13, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.text }}>{label}</Text>
+      {sub && !tiny && !(compact && kind === 'session') ? <Text numberOfLines={1} style={{ fontFamily: fonts.body, fontSize: compact ? 8.5 : 11, textAlign: compact ? 'center' : 'left', color: session ? brand.ink : t.muted }}>{sub}</Text> : null}
     </View>
   );
 }

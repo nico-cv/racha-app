@@ -281,7 +281,7 @@ export function mainGroupOf(ex: Exercise): MuscleGroup | undefined {
 
 const lowerGroups: MuscleGroup[] = ['Glúteo', 'Cuádriceps', 'Isquios', 'Aductores', 'Pantorrilla', 'Tibial', 'Lumbar'];
 
-export type CalendarSlot = { day: number; templateId: string };
+export type CalendarSlot = { day: number; block?: number; templateId: string };
 
 export type ProgramPlan = {
   slots: CalendarSlot[];
@@ -298,7 +298,7 @@ export const cardioTypes: CardioType[] = ['Caminata', 'Trote', 'Bicicleta', 'El�
 export function suggestSlots(days: number): CalendarSlot[] {
   const n = Math.min(7, Math.max(1, days));
   const layout: Record<number, number[]> = { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] };
-  return splitByDays[n].templateIds.map((templateId, i) => ({ day: layout[n][i], templateId }));
+  return splitByDays[n].templateIds.map((templateId, i) => ({ day: layout[n][i], block: 1, templateId }));
 }
 
 // Suma ejercicios a los músculos prioritarios hasta ~10 series directas por microciclo.
@@ -330,12 +330,12 @@ export function addPriorityVolume(s: AppState, sessions: PlannedSession[], prior
 }
 
 export function sessionsFromSlots(s: AppState, slots: CalendarSlot[]): PlannedSession[] {
-  const sorted = [...slots].sort((a, b) => a.day - b.day);
+  const sorted = [...slots].sort((a, b) => a.day - b.day || (a.block ?? 1) - (b.block ?? 1));
   const count: Record<string, number> = {};
   return sorted.map((slot) => {
     const base = sessionForOption(s, slot.templateId);
     count[slot.templateId] = (count[slot.templateId] ?? 0) + 1;
-    return { ...base, day: slot.day, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
+    return { ...base, day: slot.day, block: slot.block, name: count[slot.templateId] > 1 ? `${base.name} ${count[slot.templateId]}` : base.name };
   });
 }
 

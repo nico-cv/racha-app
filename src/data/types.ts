@@ -58,6 +58,7 @@ export type PlannedSession = {
   id: string;
   name: string;
   day: number | null; // 0 = lunes … 6 = domingo
+  block?: number; // 0 = mañana, 1 = tarde, 2 = noche
   exercises: PrescribedExercise[];
 };
 
@@ -66,7 +67,7 @@ export type CardioType =
   | 'Fútbol' | 'Tenis' | 'Básquetbol' | 'Pádel';
 
 // El cardio no cuenta como día de rutina. Puede ir el mismo día de una sesión o en un día de descanso.
-export type PlannedCardio = { id: string; day: number; type: CardioType; minutes: number };
+export type PlannedCardio = { id: string; day: number; block?: number; type: CardioType; minutes: number };
 export type LoggedCardio = { id: string; date: number; type: CardioType; minutes: number };
 
 // Cambio de día solo para una semana (la de weekStart).

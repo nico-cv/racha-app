@@ -64,27 +64,27 @@ export default function Rutina() {
     );
 
   const items: CalItem[] = [
-    ...sessions.map((ps) => ({ id: ps.id, day: ps.day, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const })),
-    ...(program?.cardio ?? []).map((c) => ({ id: c.id, day: c.day, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
+    ...sessions.map((ps) => ({ id: ps.id, day: ps.day, block: ps.block, label: ps.name, sub: `${ps.exercises.length} ejercicios`, kind: 'session' as const })),
+    ...(program?.cardio ?? []).map((c) => ({ id: c.id, day: c.day, block: c.block, minutes: c.minutes, label: c.type, sub: `${c.minutes} min`, kind: 'cardio' as const })),
   ];
 
-  const onDropOption = (day: number, o: PaletteOption) => {
-    if (o.kind === 'cardio') return setCardio((l) => [...l, { id: uid('cd'), day, type: o.key.slice(2) as CardioType, minutes: 30 }]);
+  const onDropOption = (day: number, o: PaletteOption, block: number) => {
+    if (o.kind === 'cardio') return setCardio((l) => [...l, { id: uid('cd'), day, block, type: o.key.slice(2) as CardioType, minutes: 30 }]);
     const base = sessionForOption(getState(), o.key);
     const taken = new Set(sessions.map((x) => x.name));
     let name = base.name;
     for (let n = 2; taken.has(name); n++) name = `${base.name} ${n}`;
-    const ses: PlannedSession = { ...base, name, day };
+    const ses: PlannedSession = { ...base, name, day, block };
     updateWeekSessions((l) => [...l, ses]);
     if (o.key === 'blank') router.push(`/editar-sesion/${ses.id}`);
   };
-  const onMoveItem = (it: CalItem, day: number) => {
-    if (it.kind === 'session') updatePlannedSession(it.id, (s) => ({ ...s, day }));
-    else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day } : x)));
+  const onMoveItem = (it: CalItem, day: number, block: number) => {
+    if (it.kind === 'session') updatePlannedSession(it.id, (s) => ({ ...s, day, block }));
+    else setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, day, block } : x)));
   };
   const onPressItem = (it: CalItem) => {
     if (it.kind === 'session') return router.push(`/editar-sesion/${it.id}`);
-    const steps = [20, 30, 45, 60];
+    const steps = [20, 30, 45, 60, 90];
     setCardio((l) => l.map((x) => (x.id === it.id ? { ...x, minutes: steps[(steps.indexOf(x.minutes) + 1) % steps.length] } : x)));
   };
   const onRemoveItem = (it: CalItem) => {
@@ -143,7 +143,7 @@ export default function Rutina() {
         onRemoveItem={onRemoveItem}
         onDragging={setDragging}
       />
-      <Body muted style={{ fontSize: 12 }}>Toca un entrenamiento para ver y editar sus ejercicios. Arrástralo para cambiarlo de día. Toca un cardio para cambiar sus minutos.</Body>
+      <Body muted style={{ fontSize: 12 }}>Toca un entrenamiento para ver y editar sus ejercicios. Arrástralo para cambiarlo de día o de bloque. Toca un cardio para cambiar sus minutos.</Body>
 
       <Card>
         <Label>Tu cuerpo en este microciclo</Label>
