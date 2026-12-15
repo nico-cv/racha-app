@@ -30,7 +30,6 @@ export default function Hoy() {
   const days = trainedDays(state);
   const open = sessions.find((s) => !s.finishedAt);
   const weekStart = startOfWeek();
-  const doneThisWeek = sessions.filter((s) => s.finishedAt && !s.skipped && s.startedAt >= weekStart).length;
   const last = [...sessions].filter((s) => s.finishedAt && !s.skipped).sort((a, b) => b.startedAt - a.startedAt)[0];
   const todayIdx = (new Date(now).getDay() + 6) % 7;
   const todayStr = new Date(now).toDateString();
@@ -59,11 +58,45 @@ export default function Hoy() {
     setMoving(false);
   };
 
+  // Estado de cada día de la semana: un segmento por entrenamiento (planificado o hecho).
+  type Seg = 'done' | 'today' | 'planned' | 'missed' | 'skipped';
+  const plan = weekSessions(program);
+  const weekLogs = sessions.filter((x) => x.finishedAt && x.startedAt >= weekStart && x.startedAt < weekStart + 7 * 86400000);
+  const dayOfTs = (ts: number) => Math.floor((ts - weekStart) / 86400000);
   const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const dayStart = weekStart + i * 86400000;
-    const trained = sessions.some((s) => s.finishedAt && !s.skipped && s.startedAt >= dayStart && s.startedAt < dayStart + 86400000);
-    return { label: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i], trained, isToday: i === todayIdx };
+    const segs: Seg[] = [];
+    const used = new Set<string>();
+    for (const ps of plan.filter((x) => effectiveDay(state, x) === i)) {
+      const done = weekLogs.find((l) => !l.skipped && l.plannedSessionId === ps.id && dayOfTs(l.startedAt) === i);
+      const skipped = weekLogs.some((l) => l.skipped && l.plannedSessionId === ps.id);
+      if (done) used.add(done.id);
+      segs.push(done ? 'done' : skipped ? 'skipped' : i < todayIdx ? 'missed' : i === todayIdx ? 'today' : 'planned');
+    }
+    for (const l of weekLogs) if (!l.skipped && !used.has(l.id) && dayOfTs(l.startedAt) === i) segs.push('done');
+    const dayCardio = (program?.cardio ?? []).filter((c) => c.day === i);
+    const cardioDone = cardioLog.some((l) => dayOfTs(l.date) === i);
+    return { label: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i], date: new Date(weekStart + i * 86400000 + 43200000).getDate(), segs, isToday: i === todayIdx, cardio: cardioDone ? 'done' : dayCardio.length ? 'planned' : null };
   });
+  const weekDone = weekDays.reduce((n, d) => n + d.segs.filter((x) => x === 'done').length, 0);
+  const weekTotal = Math.max(plan.length, weekDone);
+  const segStyle = (x: Seg) =>
+    x === 'done'
+      ? { backgroundColor: brand.aqua }
+      : x === 'today'
+        ? { borderWidth: 2, borderColor: brand.orange }
+        : x === 'planned'
+          ? { borderWidth: 1.5, borderColor: brand.aqua }
+          : x === 'skipped'
+            ? { backgroundColor: 'rgba(255,74,28,0.28)', borderWidth: 1, borderColor: brand.orange }
+            : { borderWidth: 1.5, borderColor: brand.orange, borderStyle: 'dashed' as const };
+  const legend: { label: string; seg: Seg | 'rest' }[] = [
+    { label: 'Hecho', seg: 'done' },
+    { label: 'Hoy', seg: 'today' },
+    { label: 'Planificado', seg: 'planned' },
+    { label: 'No realizado', seg: 'skipped' },
+    { label: 'Pasó sin hacer', seg: 'missed' },
+    { label: 'Descanso', seg: 'rest' },
+  ];
 
   return (
     <Screen>
@@ -81,16 +114,41 @@ export default function Hoy() {
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Esta semana</Label>
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>
-            {doneThisWeek} {doneThisWeek === 1 ? 'entrenamiento' : 'entrenamientos'}
+            {weekDone} de {weekTotal} {weekTotal === 1 ? 'entrenamiento' : 'entrenamientos'}
           </Text>
         </Row>
         <View style={{ flexDirection: 'row', gap: 6 }}>
           {weekDays.map((d, i) => (
-            <View key={i} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-              <View style={{ width: '100%', height: 26, borderRadius: 8, backgroundColor: d.trained ? (d.isToday ? brand.orange : brand.aqua) : t.line, borderWidth: d.isToday && !d.trained ? 2 : 0, borderColor: brand.orange }} />
-              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 11, color: t.muted }}>{d.label}</Text>
+            <View key={i} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
+              <View style={{ width: '100%', height: 30, gap: 2 }}>
+                {d.segs.length ? (
+                  d.segs.map((x, k) => <View key={k} style={[{ flex: 1, borderRadius: 7 }, segStyle(x)]} />)
+                ) : (
+                  <View style={{ flex: 1, borderRadius: 7, backgroundColor: t.line, opacity: 0.45 }} />
+                )}
+              </View>
+              <View style={{ height: 5, alignItems: 'center', justifyContent: 'center' }}>
+                {d.cardio ? (
+                  <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: d.cardio === 'done' ? brand.orange : 'transparent', borderWidth: 1, borderColor: brand.orange }} />
+                ) : null}
+              </View>
+              <Text style={{ fontFamily: d.isToday ? fonts.bodyBold : fonts.bodySemi, fontSize: 11, color: d.isToday ? brand.orange : t.muted }}>
+                {d.label} {d.date}
+              </Text>
             </View>
           ))}
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 4 }}>
+          {legend.map((l) => (
+            <View key={l.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={[{ width: 12, height: 9, borderRadius: 3 }, l.seg === 'rest' ? { backgroundColor: t.line, opacity: 0.6 } : segStyle(l.seg)]} />
+              <Text style={{ fontFamily: fonts.body, fontSize: 10, color: t.muted }}>{l.label}</Text>
+            </View>
+          ))}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: brand.orange }} />
+            <Text style={{ fontFamily: fonts.body, fontSize: 10, color: t.muted }}>Cardio</Text>
+          </View>
         </View>
       </Card>
 
