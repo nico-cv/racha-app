@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Body, Button, Card, Chip, Label, Row, Screen, fmtKg } from '../../components/ui';
+import { Body, Button, Card, Chip, Label, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { confirmAction } from '../../components/confirm';
 import { getState, setState, uid } from '../../data/store';
 import type { CardioType, LoggedCardio } from '../../data/types';
@@ -18,7 +18,7 @@ const str = (n: number | null | undefined) => (n === null || n === undefined ? '
 // Anotar un cardio o deporte en la bitácora. Solo tipo y minutos son necesarios.
 export default function RegistroCardio() {
   const t = useTheme();
-  const p = useLocalSearchParams<{ id?: string; type?: string; plannedId?: string; minutes?: string; seconds?: string }>();
+  const p = useLocalSearchParams<{ id?: string; type?: string; plannedId?: string; minutes?: string; seconds?: string; date?: string }>();
   const [existing] = useState<LoggedCardio | undefined>(() => getState().cardioLog.find((l) => l.id === p.id));
   const measured = Number(p.seconds) || 0;
   const [type, setType] = useState<CardioType>(existing?.type ?? ((p.type as CardioType) || 'Trote'));
@@ -37,7 +37,7 @@ export default function RegistroCardio() {
   const save = () => {
     const entry: LoggedCardio = {
       id: existing?.id ?? (p.plannedId ? `${p.plannedId}@${uid('cl')}` : uid('cl')),
-      date: existing?.date ?? stamp(),
+      date: existing?.date ?? (Number(p.date) || stamp()),
       type,
       minutes: Math.max(1, Math.round(mins)),
       plannedId: existing?.plannedId ?? (p.plannedId || null),
@@ -75,6 +75,7 @@ export default function RegistroCardio() {
   return (
     <Screen>
       <Text style={{ fontFamily: fonts.display, fontSize: 28, color: t.text }}>{existing ? 'Editar registro' : `Anotar ${type.toLowerCase()}`}</Text>
+      {!existing && Number(p.date) ? <Body muted style={{ fontSize: 13 }}>Para el {fmtDay(Number(p.date))}</Body> : null}
       {measured ? <Body muted style={{ fontSize: 13 }}>Medido con el reloj: {Math.floor(measured / 60)} min {measured % 60} s.</Body> : null}
 
       <Card>

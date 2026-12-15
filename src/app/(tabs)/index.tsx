@@ -2,15 +2,18 @@ import { useState } from 'react';
 import { router } from 'expo-router';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
+import { DayCard } from '../../components/DayCard';
 import { FoodToday } from '../../components/FoodToday';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { updatePlannedSession } from '../../data/program';
-import { getState, setState, uid, useStore } from '../../data/store';
+import { getState, setState, useStore } from '../../data/store';
 import type { PlannedSession } from '../../data/types';
-import { effectiveDay, findExercise, lastMarks, newLoggedSession, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
+import { effectiveDay, findExercise, lastMarks, nextPlannedSession, programPosition, startOfWeek, trainedDays, weekSessions } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
 import { fmtWeight, useUnit } from '../../domain/units';
+import { skipSession, startSession } from '../../domain/actions';
+import { weekView, type SessionStatus } from '../../domain/week';
 
 const shortDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -23,6 +26,7 @@ export default function Hoy() {
   const reschedules = useStore((s) => s.reschedules);
   const [now] = useState(() => Date.now());
   const [moving, setMoving] = useState(false);
+  const [openDay, setOpenDay] = useState<number | null>(null);
   const unit = useUnit();
   void reschedules;
   const state = getState();
@@ -41,63 +45,26 @@ export default function Hoy() {
   // Si hoy no toca nada, no se muestra la próxima: se pregunta si quiere entrenar igual.
   const others = weekSessions(program).filter((x) => !(isToday && x.id === next?.id));
 
-  const start = (plannedId: string | null) => {
-    const s = getState();
-    const planned = weekSessions(s.program).find((x) => x.id === plannedId) ?? null;
-    const ls = newLoggedSession(s, planned);
-    setState((st) => ({ sessions: [...st.sessions, ls] }));
-    router.push(`/sesion/${ls.id}`);
-  };
-
-  const skip = (ps: PlannedSession) =>
-    setState((st) => ({
-      sessions: [...st.sessions, { id: uid('ls'), plannedSessionId: ps.id, name: ps.name, startedAt: Date.now(), finishedAt: Date.now(), skipped: true, rating: null, note: '', exercises: [] }],
-    }));
+  const start = (plannedId: string | null) => startSession(plannedId);
+  const skip = (ps: PlannedSession) => skipSession(ps);
 
   const moveTo = (ps: PlannedSession, day: number) => {
     setState((st) => ({ reschedules: [...st.reschedules.filter((r) => !(r.plannedId === ps.id && r.weekStart === weekStart)), { plannedId: ps.id, weekStart, day }] }));
     setMoving(false);
   };
 
-  // Estado de cada día de la semana: un segmento por entrenamiento (planificado o hecho).
-  type Seg = 'done' | 'today' | 'planned' | 'missed' | 'skipped';
-  const plan = weekSessions(program);
-  const weekLogs = sessions.filter((x) => x.finishedAt && x.startedAt >= weekStart && x.startedAt < weekStart + 7 * 86400000);
-  const dayOfTs = (ts: number) => Math.floor((ts - weekStart) / 86400000);
-  const weekDays = Array.from({ length: 7 }, (_, i) => {
-    const segs: Seg[] = [];
-    const used = new Set<string>();
-    for (const ps of plan.filter((x) => effectiveDay(state, x) === i)) {
-      const done = weekLogs.find((l) => !l.skipped && l.plannedSessionId === ps.id && dayOfTs(l.startedAt) === i);
-      const skipped = weekLogs.some((l) => l.skipped && l.plannedSessionId === ps.id);
-      if (done) used.add(done.id);
-      segs.push(done ? 'done' : skipped ? 'skipped' : i < todayIdx ? 'missed' : i === todayIdx ? 'today' : 'planned');
-    }
-    for (const l of weekLogs) if (!l.skipped && !used.has(l.id) && dayOfTs(l.startedAt) === i) segs.push('done');
-    const dayCardio = (program?.cardio ?? []).filter((c) => c.day === i);
-    const cardioDone = cardioLog.some((l) => dayOfTs(l.date) === i);
-    return { label: ['L', 'M', 'M', 'J', 'V', 'S', 'D'][i], date: new Date(weekStart + i * 86400000 + 43200000).getDate(), segs, isToday: i === todayIdx, cardio: cardioDone ? 'done' : dayCardio.length ? 'planned' : null };
-  });
-  const weekDone = weekDays.reduce((n, d) => n + d.segs.filter((x) => x === 'done').length, 0);
-  const weekTotal = Math.max(plan.length, weekDone);
-  const segStyle = (x: Seg) =>
+  // Semana: lo planificado queda en su día; lo hecho fuera del plan se suma aparte.
+  const week = weekView(state, weekStart, todayIdx);
+  const segStyle = (x: SessionStatus) =>
     x === 'done'
       ? { backgroundColor: brand.aqua }
       : x === 'today'
-        ? { borderWidth: 2, borderColor: brand.orange }
+        ? { borderWidth: 2, borderColor: brand.aqua, backgroundColor: 'rgba(133,206,209,0.18)' }
         : x === 'planned'
           ? { borderWidth: 1.5, borderColor: brand.aqua }
           : x === 'skipped'
-            ? { backgroundColor: 'rgba(255,74,28,0.28)', borderWidth: 1, borderColor: brand.orange }
+            ? { backgroundColor: t.line }
             : { borderWidth: 1.5, borderColor: brand.orange, borderStyle: 'dashed' as const };
-  const legend: { label: string; seg: Seg | 'rest' }[] = [
-    { label: 'Hecho', seg: 'done' },
-    { label: 'Hoy', seg: 'today' },
-    { label: 'Planificado', seg: 'planned' },
-    { label: 'No realizado', seg: 'skipped' },
-    { label: 'Pasó sin hacer', seg: 'missed' },
-    { label: 'Descanso', seg: 'rest' },
-  ];
 
   return (
     <Screen>
@@ -111,47 +78,39 @@ export default function Hoy() {
 
       <H1>Hola{profile?.name ? `, ${profile.name}` : ''}.</H1>
 
-      <Card style={{ gap: 8 }}>
+      <Card style={{ gap: 10 }}>
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Esta semana</Label>
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>
-            {weekDone} de {weekTotal} {weekTotal === 1 ? 'entrenamiento' : 'entrenamientos'}
+            {week.done} de {week.total} {week.total === 1 ? 'entrenamiento' : 'entrenamientos'}
           </Text>
         </Row>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {weekDays.map((d, i) => (
-            <View key={i} style={{ flex: 1, alignItems: 'center', gap: 3 }}>
-              <View style={{ width: '100%', height: 30, gap: 2 }}>
-                {d.segs.length ? (
-                  d.segs.map((x, k) => <View key={k} style={[{ flex: 1, borderRadius: 7 }, segStyle(x)]} />)
-                ) : (
-                  <View style={{ flex: 1, borderRadius: 7, backgroundColor: t.line, opacity: 0.45 }} />
-                )}
-              </View>
-              <View style={{ height: 5, alignItems: 'center', justifyContent: 'center' }}>
-                {d.cardio ? (
-                  <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: d.cardio === 'done' ? brand.orange : 'transparent', borderWidth: 1, borderColor: brand.orange }} />
-                ) : null}
-              </View>
-              <Text style={{ fontFamily: d.isToday ? fonts.bodyBold : fonts.bodySemi, fontSize: 11, color: d.isToday ? brand.orange : t.muted }}>
-                {d.label} {d.date}
-              </Text>
-            </View>
-          ))}
+        <View style={{ flexDirection: 'row', gap: 4 }}>
+          {week.days.map((d) => {
+            const segs: SessionStatus[] = [...d.planned.map((x) => x.status), ...d.extra.map(() => 'done' as const)];
+            const isT = d.idx === todayIdx;
+            const cardioDone = d.cardio.some((c) => c.status === 'done');
+            return (
+              <Pressable
+                key={d.idx}
+                accessibilityRole="button"
+                accessibilityLabel={`Ver ${shortDays[d.idx]} ${new Date(d.date).getDate()}`}
+                onPress={() => setOpenDay(d.idx)}
+                style={({ pressed }) => ({ flex: 1, alignItems: 'center', gap: 5, paddingVertical: 6, paddingHorizontal: 3, borderRadius: 12, backgroundColor: isT ? 'rgba(255,74,28,0.10)' : 'transparent', borderWidth: isT ? 1.5 : 0, borderColor: brand.orange, opacity: pressed ? 0.6 : 1 })}
+              >
+                <Text style={{ fontFamily: fonts.bodyBold, fontSize: 11, color: isT ? brand.orange : t.text }}>{['L', 'M', 'M', 'J', 'V', 'S', 'D'][d.idx]}</Text>
+                <Text style={{ fontFamily: fonts.display, fontSize: 15, color: isT ? brand.orange : t.text }}>{new Date(d.date).getDate()}</Text>
+                <View style={{ width: '100%', height: 24, gap: 2 }}>
+                  {segs.length ? segs.map((x, k) => <View key={k} style={[{ flex: 1, borderRadius: 6 }, segStyle(x)]} />) : <View style={{ flex: 1 }} />}
+                </View>
+                <View style={{ width: '100%', height: 4, borderRadius: 2, backgroundColor: d.cardio.length && cardioDone ? brand.orange : 'transparent', borderWidth: d.cardio.length && !cardioDone ? 1 : 0, borderColor: brand.orange }} />
+              </Pressable>
+            );
+          })}
         </View>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 4 }}>
-          {legend.map((l) => (
-            <View key={l.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <View style={[{ width: 12, height: 9, borderRadius: 3 }, l.seg === 'rest' ? { backgroundColor: t.line, opacity: 0.6 } : segStyle(l.seg)]} />
-              <Text style={{ fontFamily: fonts.body, fontSize: 10, color: t.muted }}>{l.label}</Text>
-            </View>
-          ))}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: brand.orange }} />
-            <Text style={{ fontFamily: fonts.body, fontSize: 10, color: t.muted }}>Cardio</Text>
-          </View>
-        </View>
+        <Text style={{ fontFamily: fonts.body, fontSize: 11, color: t.muted }}>Toca un día para ver o registrar.</Text>
       </Card>
+      <DayCard day={openDay === null ? null : (week.days[openDay] ?? null)} todayIdx={todayIdx} onClose={() => setOpenDay(null)} />
 
       {open ? (
         <Card style={{ borderColor: brand.aqua, borderWidth: 2 }}>
