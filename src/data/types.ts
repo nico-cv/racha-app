@@ -23,7 +23,10 @@ export type Profile = {
   weightUnit?: 'kg' | 'lb';
   unit: 'kg' | 'lb';
   targetWeightKg: number | null;
+  activity?: Activity; // actividad diaria fuera del gimnasio, para las calorías de mantención
 };
+
+export type Activity = 'sedentaria' | 'ligera' | 'moderada' | 'alta';
 
 export type Measurement = {
   id: string;
@@ -167,3 +170,35 @@ export type EvaluationRequest = {
   mode: EvaluationMode;
   when: string; // preferencia de horario: "mañana", "tarde" o "noche"
 };
+
+// Comida. Cada alimento trae sus macros por porción; el registro guarda una copia para que editar el alimento no cambie días pasados.
+export type Meal = 'desayuno' | 'almuerzo' | 'once' | 'cena' | 'colación';
+
+export type Macros = { kcal: number; protein: number; carbs: number; fat: number };
+
+// Micronutrientes por porción. Gramos salvo sodio, potasio, calcio, hierro y vitamina C, que van en mg.
+export type Micros = { fiber: number; sugar: number; satFat: number; sodium: number; potassium: number; calcium: number; iron: number; vitC: number };
+
+export type Food = Macros & {
+  id: string;
+  name: string;
+  portion: string; // "1 marraqueta (100 g)"
+  grams?: number; // gramos (o ml) de una porción, para anotar por cantidad
+  micros?: Partial<Micros>;
+  custom?: boolean;
+};
+
+export type FoodEntry = Macros & {
+  id: string;
+  date: number; // momento en que se anotó; el día sale de aquí
+  meal: Meal;
+  foodId: string;
+  name: string;
+  portion: string;
+  grams?: number; // gramos de una porción
+  micros?: Partial<Micros>;
+  servings: number; // macros y micros de arriba son por 1 porción
+};
+
+// Meta fijada a mano. Si es null, la app calcula la meta según perfil, objetivo y día de entrenamiento.
+export type NutritionOverride = { kcal: number; protein: number } | null;

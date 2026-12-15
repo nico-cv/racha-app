@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { DayCard } from '../../components/DayCard';
+import { FoodToday } from '../../components/FoodToday';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, H2, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { updatePlannedSession } from '../../data/program';
@@ -250,10 +251,18 @@ export default function Hoy() {
           </Card>
         );
       })}
-      <Pressable accessibilityRole="button" onPress={() => router.push('/cardio')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'center', padding: 6 }}>
-        <Feather name="activity" size={15} color={t.muted} />
-        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{cardioToday.length ? 'Otro cardio' : 'Hacer cardio'}</Text>
-      </Pressable>
+      <Row style={{ justifyContent: 'center', gap: 20 }}>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/cardio')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6 }}>
+          <Feather name="activity" size={15} color={t.muted} />
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>{cardioToday.length ? 'Otro cardio' : 'Hacer cardio'}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/cronometro')} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 6 }}>
+          <Feather name="clock" size={15} color={t.muted} />
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' }}>Cronómetro</Text>
+        </Pressable>
+      </Row>
+
+      <FoodToday />
 
       {last ? (
         <Card onPress={() => router.push(`/resumen/${last.id}`)} accessibilityLabel="Ver última sesión">

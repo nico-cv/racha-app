@@ -6,6 +6,8 @@ import { router } from 'expo-router';
 import type { Evaluation, EvaluationMode, Goal, Level, Profile } from '../../data/types';
 import { brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
+import Feather from '@expo/vector-icons/Feather';
+import { activities, ageFrom, goalKcal, maintenanceKcal } from '../../domain/nutrition';
 
 const goals: Goal[] = ['Hipertrofia', 'Fuerza', 'Recomposición / pérdida de grasa', 'Resistencia muscular', 'Potencia / atlético', 'Salud general'];
 const levels: Level[] = ['principiante', 'intermedio', 'avanzado'];
@@ -82,6 +84,7 @@ export default function Perfil() {
   const t = useTheme();
   const profile = useStore((s) => s.profile);
   const measurements = useStore((s) => s.measurements);
+  const sessionsDone = useStore((s) => s.sessions.filter((x) => x.finishedAt && !x.skipped).length);
   const evaluations = useStore((s) => s.evaluations);
   const request = useStore((s) => s.evaluationRequest);
   const last = [...measurements].sort((a, b) => b.date - a.date)[0];
@@ -135,6 +138,24 @@ export default function Perfil() {
         </Pressable>
       </Row>
 
+      <Card onPress={() => router.push('/progreso')} accessibilityLabel="Ver progreso">
+        <Row style={{ justifyContent: 'space-between' }}>
+          <Label>Progreso</Label>
+          <Feather name="chevron-right" size={18} color={t.muted} />
+        </Row>
+        <Row style={{ gap: 22 }}>
+          <View>
+            <Text style={{ fontFamily: fonts.display, fontSize: 24, color: t.text }}>{fmtKg(weight)} kg</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>peso actual</Text>
+          </View>
+          <View>
+            <Text style={{ fontFamily: fonts.display, fontSize: 24, color: t.text }}>{sessionsDone}</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>entrenamientos</Text>
+          </View>
+        </Row>
+        <Body muted style={{ fontSize: 13 }}>Volumen por músculo, mejores marcas, peso, comida de la semana e historial.</Body>
+      </Card>
+
       <Card>
         <Label>Datos personales</Label>
         <TextInput value={profile.name} onChangeText={(name) => set({ name })} placeholder="Nombre" placeholderTextColor={t.pending} style={input} accessibilityLabel="Nombre" />
@@ -163,6 +184,31 @@ export default function Perfil() {
           />
         </View>
         <Body muted style={{ fontSize: 11 }}>Ingresados por ti{last ? ` · actualizado el ${fmtDay(last.date)}` : ''}.</Body>
+      </Card>
+
+      <Card>
+        <Label>Calorías de mantención</Label>
+        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Actividad diaria fuera del gimnasio</Text>
+        <Row style={{ flexWrap: 'wrap' }}>
+          {activities.map((a) => <Chip key={a.key} label={a.label} selected={(profile.activity ?? 'ligera') === a.key} onPress={() => set({ activity: a.key })} />)}
+        </Row>
+        <Body muted style={{ fontSize: 12 }}>{activities.find((a) => a.key === (profile.activity ?? 'ligera'))?.hint}</Body>
+        {(() => {
+          const m = maintenanceKcal({ weightKg: weight, heightCm: profile.heightCm ?? 172, age: ageFrom(profile.birthDate) ?? 30, sex: profile.sex, activity: profile.activity });
+          return (
+            <Row style={{ gap: 22 }}>
+              <View>
+                <Text style={{ fontFamily: fonts.display, fontSize: 24, color: t.text }}>{m}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>kcal para mantener tu peso</Text>
+              </View>
+              <View>
+                <Text style={{ fontFamily: fonts.display, fontSize: 24, color: brand.aquaStrong }}>{goalKcal(m, profile.goal)}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>kcal para tu objetivo</Text>
+              </View>
+            </Row>
+          );
+        })()}
+        <Body muted style={{ fontSize: 11 }}>Se calcula con peso, estatura, edad, sexo y actividad. En Comida la meta sube los días que entrenas y baja los de descanso.</Body>
       </Card>
 
       <Card>

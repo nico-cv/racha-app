@@ -23,9 +23,10 @@ export default function TabLayout() {
     >
       <Tabs.Screen name="index" options={{ title: 'Hoy', tabBarIcon: icon('zap') }} />
       <Tabs.Screen name="rutina" options={{ title: 'Rutina', tabBarIcon: icon('calendar') }} />
-      <Tabs.Screen name="cronometro" options={{ title: 'Cronómetro', tabBarIcon: icon('clock') }} />
+      <Tabs.Screen name="comida" options={{ title: 'Comida', tabBarIcon: icon('coffee') }} />
+      {/* El cronómetro sigue disponible desde Hoy; su lugar en la barra lo ocupa Comida. */}
+      <Tabs.Screen name="cronometro" options={{ title: 'Cronómetro', href: null }} />
       <Tabs.Screen name="ejercicios" options={{ title: 'Ejercicios', tabBarIcon: icon('list') }} />
-      <Tabs.Screen name="progreso" options={{ title: 'Progreso', tabBarIcon: icon('trending-up') }} />
       <Tabs.Screen name="perfil" options={{ title: 'Perfil', tabBarIcon: icon('user') }} />
     </Tabs>
   );
