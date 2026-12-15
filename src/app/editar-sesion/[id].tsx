@@ -197,9 +197,9 @@ function PrescriptionEditor({ pe, stepKg, onChange }: { pe: PrescribedExercise; 
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Stepper label="RIR" value={String(base.rir)} onDown={() => set({ rir: Math.max(0, base.rir - 1) })} onUp={() => set({ rir: Math.min(5, base.rir + 1) })} />
-        <Stepper label="Descanso (s)" value={String(base.restSec)} onDown={() => set({ restSec: Math.max(30, base.restSec - 15) })} onUp={() => set({ restSec: base.restSec + 15 })} />
+        <Stepper label="Descanso (s)" value={String(base.restSec)} onDown={() => set({ restSec: Math.max(30, base.restSec - 15) })} onUp={() => set({ restSec: base.restSec + 15 })} onSet={(n) => n !== null && set({ restSec: n })} min={0} max={900} decimals={false} />
       </View>
-      <Stepper label="Carga sugerida (kg, opcional)" value={base.kg ? fmtKg(base.kg) : '—'} onDown={() => set({ kg: base.kg && base.kg - stepKg > 0 ? base.kg - stepKg : null })} onUp={() => set({ kg: (base.kg ?? 0) + stepKg })} />
+      <Stepper label="Carga sugerida (kg, opcional)" value={base.kg ? fmtKg(base.kg) : '—'} onDown={() => set({ kg: base.kg && base.kg - stepKg > 0 ? base.kg - stepKg : null })} onUp={() => set({ kg: (base.kg ?? 0) + stepKg })} onSet={(n) => set({ kg: n || null })} min={0} />
     </View>
   );
 }

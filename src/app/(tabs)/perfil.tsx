@@ -171,16 +171,19 @@ export default function Perfil() {
           {(['hombre', 'mujer', 'otro'] as const).map((x) => <Chip key={x} label={x} selected={profile.sex === x} onPress={() => set({ sex: profile.sex === x ? null : x })} />)}
         </Row>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stepper label="Estatura (cm)" value={profile.heightCm ? String(profile.heightCm) : '—'} onDown={() => set({ heightCm: Math.max(120, (profile.heightCm ?? 171) - 1) })} onUp={() => set({ heightCm: Math.min(230, (profile.heightCm ?? 169) + 1) })} />
-          <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setManual({ weightKg: Math.max(30, Math.round((weight - 0.1) * 10) / 10) })} onUp={() => setManual({ weightKg: Math.round((weight + 0.1) * 10) / 10 })} />
+          <Stepper label="Estatura (cm)" value={profile.heightCm ? String(profile.heightCm) : '—'} onDown={() => set({ heightCm: Math.max(120, (profile.heightCm ?? 171) - 1) })} onUp={() => set({ heightCm: Math.min(230, (profile.heightCm ?? 169) + 1) })} onSet={(n) => set({ heightCm: n })} min={120} max={230} decimals={false} />
+          <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setManual({ weightKg: Math.max(30, Math.round((weight - 0.1) * 10) / 10) })} onUp={() => setManual({ weightKg: Math.round((weight + 0.1) * 10) / 10 })} onSet={(n) => n !== null && setManual({ weightKg: n })} min={30} max={300} />
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stepper label="% grasa" value={fat === null ? '—' : fmtKg(fat)} onDown={() => setManual({ bodyFatPct: fat === null || fat <= 3 ? null : fat - 0.5 })} onUp={() => setManual({ bodyFatPct: fat === null ? 18 : fat + 0.5 })} />
+          <Stepper label="% grasa" value={fat === null ? '—' : fmtKg(fat)} onDown={() => setManual({ bodyFatPct: fat === null || fat <= 3 ? null : fat - 0.5 })} onUp={() => setManual({ bodyFatPct: fat === null ? 18 : fat + 0.5 })} onSet={(n) => setManual({ bodyFatPct: n })} min={3} max={60} />
           <Stepper
             label="Peso objetivo (kg)"
             value={profile.targetWeightKg ? fmtKg(profile.targetWeightKg) : '—'}
             onDown={() => set({ targetWeightKg: Math.max(30, (profile.targetWeightKg ?? weight) - 0.5) })}
             onUp={() => set({ targetWeightKg: (profile.targetWeightKg ?? weight) + 0.5 })}
+            onSet={(n) => set({ targetWeightKg: n })}
+            min={30}
+            max={300}
           />
         </View>
         <Body muted style={{ fontSize: 11 }}>Ingresados por ti{last ? ` · actualizado el ${fmtDay(last.date)}` : ''}.</Body>
@@ -268,7 +271,7 @@ export default function Perfil() {
         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted }}>Equipo disponible</Text>
         <Row style={{ flexWrap: 'wrap' }}>{equipments.map((x) => <Chip key={x} label={x} selected={profile.equipment === x} onPress={() => set({ equipment: x })} />)}</Row>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Stepper label="Minutos por sesión" value={String(profile.minutesPerSession)} onDown={() => set({ minutesPerSession: Math.max(20, profile.minutesPerSession - 5) })} onUp={() => set({ minutesPerSession: profile.minutesPerSession + 5 })} />
+          <Stepper label="Minutos por sesión" value={String(profile.minutesPerSession)} onDown={() => set({ minutesPerSession: Math.max(20, profile.minutesPerSession - 5) })} onUp={() => set({ minutesPerSession: profile.minutesPerSession + 5 })} onSet={(n) => n !== null && set({ minutesPerSession: n })} min={20} max={240} decimals={false} />
         </View>
       </Card>
 

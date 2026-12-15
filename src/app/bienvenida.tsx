@@ -96,12 +96,12 @@ export default function Bienvenida() {
           <H1>Tu punto de partida.</H1>
           <Body muted>Con esto medimos tu avance y calculamos tus calorías. Puedes anotar nuevas mediciones cuando quieras.</Body>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setWeight((w) => Math.max(30, w - 0.5))} onUp={() => setWeight((w) => w + 0.5)} />
-            <Stepper label="Peso objetivo (kg)" value={fmtKg(target)} onDown={() => setTarget((w) => Math.max(30, w - 0.5))} onUp={() => setTarget((w) => w + 0.5)} />
+            <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setWeight((w) => Math.max(30, w - 0.5))} onUp={() => setWeight((w) => w + 0.5)} onSet={(n) => n !== null && setWeight(n)} min={30} max={300} />
+            <Stepper label="Peso objetivo (kg)" value={fmtKg(target)} onDown={() => setTarget((w) => Math.max(30, w - 0.5))} onUp={() => setTarget((w) => w + 0.5)} onSet={(n) => n !== null && setTarget(n)} min={30} max={300} />
           </View>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Stepper label="Estatura (cm)" value={String(height)} onDown={() => setHeight((h) => Math.max(120, h - 1))} onUp={() => setHeight((h) => Math.min(230, h + 1))} />
-            <Stepper label="Edad" value={String(age)} onDown={() => setAge((a) => Math.max(14, a - 1))} onUp={() => setAge((a) => Math.min(90, a + 1))} />
+            <Stepper label="Estatura (cm)" value={String(height)} onDown={() => setHeight((h) => Math.max(120, h - 1))} onUp={() => setHeight((h) => Math.min(230, h + 1))} onSet={(n) => n !== null && setHeight(n)} min={120} max={230} decimals={false} />
+            <Stepper label="Edad" value={String(age)} onDown={() => setAge((a) => Math.max(14, a - 1))} onUp={() => setAge((a) => Math.min(90, a + 1))} onSet={(n) => n !== null && setAge(n)} min={14} max={90} decimals={false} />
           </View>
           <Label>Sexo</Label>
           <Row style={{ flexWrap: 'wrap' }}>

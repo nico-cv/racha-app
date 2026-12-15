@@ -149,7 +149,7 @@ export default function AgregarComida() {
                         />
                       </View>
                     ) : (
-                      <Stepper label="Porciones" value={fmtServ(servings)} onDown={() => step(-1)} onUp={() => step(1)} />
+                      <Stepper label="Porciones" value={fmtServ(servings)} onDown={() => step(-1)} onUp={() => step(1)} onSet={(n) => n !== null && setServings(n)} min={0.1} />
                     )}
                     <Button title={`Anotar · ${Math.round(f.kcal * servingsFor(f))} kcal`} disabled={!(servingsFor(f) > 0)} style={{ flex: 1.3, minHeight: 52 }} onPress={() => add(f)} />
                   </Row>

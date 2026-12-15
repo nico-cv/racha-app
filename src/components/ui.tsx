@@ -1,5 +1,5 @@
-import { ReactNode } from 'react';
-import { Pressable, ScrollView, StyleProp, Text, TextStyle, View, ViewStyle } from 'react-native';
+import { ReactNode, useState } from 'react';
+import { Pressable, ScrollView, StyleProp, Text, TextInput, TextStyle, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { brand, fonts, Theme, useTheme } from '../theme';
 
@@ -90,16 +90,48 @@ export function Row({ children, style }: { children: ReactNode; style?: StylePro
   return <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 8 }, style]}>{children}</View>;
 }
 
-export function Stepper({ label, value, onDown, onUp }: { label: string; value: string; onDown: () => void; onUp: () => void }) {
+// Número con botones − / + y, si se pasa onSet, editable con el teclado numérico (acepta coma).
+export function Stepper({ label, value, onDown, onUp, onSet, min, max, decimals = true }: { label: string; value: string; onDown: () => void; onUp: () => void; onSet?: (n: number | null) => void; min?: number; max?: number; decimals?: boolean }) {
   const t = useTheme();
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null || !onSet) return;
+    const raw = draft.trim().replace(',', '.');
+    setDraft(null);
+    if (!raw) return onSet(null);
+    let n = Number(raw);
+    if (!Number.isFinite(n)) return;
+    if (!decimals) n = Math.round(n);
+    if (min !== undefined) n = Math.max(min, n);
+    if (max !== undefined) n = Math.min(max, n);
+    onSet(n);
+  };
+  const numStyle = { flex: 1, textAlign: 'center' as const, fontFamily: fonts.displayBold, fontSize: 19, color: t.text };
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, marginBottom: 4 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.surface, borderWidth: 1, borderColor: t.line, borderRadius: 14, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: t.surface, borderWidth: 1, borderColor: draft !== null ? brand.aqua : t.line, borderRadius: 14, overflow: 'hidden' }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Menos ${label}`} onPress={onDown} style={{ width: 46, height: 52, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 22, color: t.text }}>−</Text>
         </Pressable>
-        <Text style={{ flex: 1, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 19, color: t.text }}>{value}</Text>
+        {onSet ? (
+          <TextInput
+            accessibilityLabel={label}
+            value={draft ?? (value === '—' ? '' : value)}
+            placeholder="—"
+            placeholderTextColor={t.muted}
+            onFocus={() => setDraft(value === '—' ? '' : value)}
+            onChangeText={(x) => setDraft(x.replace(/[^0-9.,]/g, ''))}
+            onBlur={commit}
+            onSubmitEditing={commit}
+            keyboardType={decimals ? 'decimal-pad' : 'number-pad'}
+            returnKeyType="done"
+            selectTextOnFocus
+            style={[numStyle, { height: 52, paddingHorizontal: 0, minWidth: 0 }]}
+          />
+        ) : (
+          <Text style={numStyle}>{value}</Text>
+        )}
         <Pressable accessibilityRole="button" accessibilityLabel={`Más ${label}`} onPress={onUp} style={{ width: 46, height: 52, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 22, color: t.text }}>+</Text>
         </Pressable>

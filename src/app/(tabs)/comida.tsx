@@ -79,8 +79,8 @@ export default function Comida() {
               const base = s.nutritionOverride ?? trainingDayAuto(s);
               return (
                 <Row style={{ gap: 10 }}>
-                  <Stepper label="Calorías" value={String(base.kcal)} onDown={() => setOverride(base.kcal - 50, base.protein)} onUp={() => setOverride(base.kcal + 50, base.protein)} />
-                  <Stepper label="Proteína (g)" value={String(base.protein)} onDown={() => setOverride(base.kcal, base.protein - 5)} onUp={() => setOverride(base.kcal, base.protein + 5)} />
+                  <Stepper label="Calorías" value={String(base.kcal)} onDown={() => setOverride(base.kcal - 50, base.protein)} onUp={() => setOverride(base.kcal + 50, base.protein)} onSet={(n) => n !== null && setOverride(n, base.protein)} decimals={false} />
+                  <Stepper label="Proteína (g)" value={String(base.protein)} onDown={() => setOverride(base.kcal, base.protein - 5)} onUp={() => setOverride(base.kcal, base.protein + 5)} onSet={(n) => n !== null && setOverride(base.kcal, n)} decimals={false} />
                 </Row>
               );
             })()}
@@ -136,6 +136,9 @@ export default function Comida() {
                           value={String(Math.round(e.grams * e.servings))}
                           onDown={() => update(e.id, (x) => ({ ...x, servings: Math.max(5, Math.round(x.grams! * x.servings) - 10) / x.grams! }))}
                           onUp={() => update(e.id, (x) => ({ ...x, servings: (Math.round(x.grams! * x.servings) + 10) / x.grams! }))}
+                          onSet={(n) => n !== null && update(e.id, (x) => ({ ...x, servings: n / x.grams! }))}
+                          min={1}
+                          decimals={false}
                         />
                       ) : (
                         <Stepper
@@ -143,6 +146,8 @@ export default function Comida() {
                           value={fmtServ(e.servings)}
                           onDown={() => update(e.id, (x) => ({ ...x, servings: Math.max(0.25, x.servings - (x.servings <= 1 ? 0.25 : 0.5)) }))}
                           onUp={() => update(e.id, (x) => ({ ...x, servings: x.servings + (x.servings < 1 ? 0.25 : 0.5) }))}
+                          onSet={(n) => n !== null && update(e.id, (x) => ({ ...x, servings: n }))}
+                          min={0.1}
                         />
                       )}
                       <Button title="Quitar" kind="danger" style={{ minHeight: 52 }} onPress={() => { update(e.id, () => null); setOpen(null); }} />
