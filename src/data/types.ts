@@ -135,6 +135,7 @@ export type LoggedSession = {
   calBlock?: number; // bloque y orden en el calendario, si el usuario lo movió dentro del día
   calOrder?: number;
   skipped?: boolean; // marcada como no realizada
+  backdated?: boolean; // registrada después, para un día anterior
   rating: number | null;
   note: string;
   exercises: LoggedExercise[];

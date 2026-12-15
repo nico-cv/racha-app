@@ -97,7 +97,8 @@ export default function SesionScreen() {
       ]);
       return;
     }
-    patchSession((s) => ({ ...s, finishedAt: Date.now() }));
+    // Una sesión registrada para un día anterior queda con una hora de duración aproximada.
+    patchSession((s) => ({ ...s, finishedAt: s.backdated ? s.startedAt + 3_600_000 : Date.now() }));
     router.replace({ pathname: '/resumen/[id]', params: { id: session.id, fin: '1' } });
   };
 
@@ -122,7 +123,7 @@ export default function SesionScreen() {
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={st.muted12}>Sesión</Text>
-        <Text style={st.clock}>{fmtClock(Math.floor((now - session.startedAt) / 1000))}</Text>
+        <Text style={st.clock}>{session.backdated ? fmtDay(session.startedAt) : fmtClock(Math.floor((now - session.startedAt) / 1000))}</Text>
       </View>
     </View>
   );
