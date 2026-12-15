@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { kv } from './kv';
 import type { Exercise } from '../catalog/exercises';
-import type { Evaluation, EvaluationRequest, LoggedCardio, LoggedSession, Measurement, Profile, Program, Reschedule } from './types';
+import type { Evaluation, EvaluationRequest, Food, FoodEntry, LoggedCardio, LoggedSession, Measurement, NutritionOverride, Profile, Program, Reschedule } from './types';
 
 // Estado de la app guardado en el teléfono (expo-sqlite). Funciona sin señal.
 
@@ -16,6 +16,10 @@ export type AppState = {
   reschedules: Reschedule[];
   evaluations: Evaluation[];
   evaluationRequest: EvaluationRequest | null;
+  foodLog: FoodEntry[];
+  customFoods: Food[];
+  favoriteFoods: string[];
+  nutritionOverride: NutritionOverride;
 };
 
 const KEY = 'racha-state-v1';
@@ -31,6 +35,10 @@ const empty: AppState = {
   reschedules: [],
   evaluations: [],
   evaluationRequest: null,
+  foodLog: [],
+  customFoods: [],
+  favoriteFoods: [],
+  nutritionOverride: null,
 };
 
 function load(): AppState {

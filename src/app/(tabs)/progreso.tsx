@@ -5,6 +5,7 @@ import { BodyMap } from '../../components/BodyMap';
 import { CardioLogList } from '../../components/CardioLogList';
 import { Body, Card, Chip, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
+import { WeekFood } from '../../components/WeekFood';
 import { getState, useStore } from '../../data/store';
 import { bestE1rm, findExercise, loggedVolumeSince, plannedWeekVolume, sessionStats, startOfWeek } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
@@ -81,6 +82,8 @@ export default function Progreso() {
           ))}
         </Card>
       ) : null}
+
+      <WeekFood />
 
       {weights.length ? (
         <Card>

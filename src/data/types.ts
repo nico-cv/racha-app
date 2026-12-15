@@ -166,3 +166,28 @@ export type EvaluationRequest = {
   mode: EvaluationMode;
   when: string; // preferencia de horario: "mañana", "tarde" o "noche"
 };
+
+// Comida. Cada alimento trae sus macros por porción; el registro guarda una copia para que editar el alimento no cambie días pasados.
+export type Meal = 'desayuno' | 'almuerzo' | 'once' | 'cena' | 'colación';
+
+export type Macros = { kcal: number; protein: number; carbs: number; fat: number };
+
+export type Food = Macros & {
+  id: string;
+  name: string;
+  portion: string; // "1 marraqueta (100 g)"
+  custom?: boolean;
+};
+
+export type FoodEntry = Macros & {
+  id: string;
+  date: number; // momento en que se anotó; el día sale de aquí
+  meal: Meal;
+  foodId: string;
+  name: string;
+  portion: string;
+  servings: number; // macros de arriba son por 1 porción
+};
+
+// Meta fijada a mano. Si es null, la app calcula la meta según perfil, objetivo y día de entrenamiento.
+export type NutritionOverride = { kcal: number; protein: number } | null;
