@@ -5,7 +5,8 @@ import { RachaMark } from '../components/RachaMark';
 import { Body, Button, Chip, H1, Label, Row, Screen, Stepper, fmtKg } from '../components/ui';
 import { goals } from '../catalog/goals';
 import { setState, uid } from '../data/store';
-import type { Goal, Level } from '../data/types';
+import type { Activity, Goal, Level, Profile } from '../data/types';
+import { activities, goalKcal, maintenanceKcal } from '../domain/nutrition';
 import { brand, fonts, useTheme } from '../theme';
 
 const levels: { id: Level; hint: string }[] = [
@@ -23,14 +24,21 @@ export default function Bienvenida() {
   const [goal, setGoal] = useState<Goal | null>(null);
   const [weight, setWeight] = useState(75);
   const [target, setTarget] = useState(75);
+  const [sex, setSex] = useState<Profile['sex']>(null);
+  const [age, setAge] = useState(30);
+  const [height, setHeight] = useState(172);
+  const [activity, setActivity] = useState<Activity>('ligera');
+  const maintenance = maintenanceKcal({ weightKg: weight, heightCm: height, age, sex, activity });
 
   const finish = () => {
     setState({
       profile: {
         name: name.trim(),
-        birthDate: null,
-        sex: null,
-        heightCm: null,
+        // Solo se pide la edad: se guarda una fecha aproximada que se puede corregir en Perfil.
+        birthDate: `${new Date().getFullYear() - age}-07-01`,
+        sex,
+        heightCm: height,
+        activity,
         level: level ?? 'intermedio',
         goal: goal ?? 'Hipertrofia',
         secondaryGoal: null,
@@ -47,6 +55,7 @@ export default function Bienvenida() {
     router.replace('/');
   };
 
+  const last = 3;
   const canNext = step === 0 ? !!name.trim() && !!level : step === 1 ? !!goal : true;
   const input = { fontFamily: fonts.bodyMedium, fontSize: 17, color: t.text, backgroundColor: t.surface, borderColor: t.line, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 52 };
 
@@ -55,7 +64,7 @@ export default function Bienvenida() {
       <Row style={{ justifyContent: 'space-between' }}>
         <RachaMark size={44} />
         <Row style={{ gap: 6 }}>
-          {[0, 1, 2].map((i) => (
+          {[0, 1, 2, 3].map((i) => (
             <View key={i} style={{ width: 26, height: 6, borderRadius: 3, backgroundColor: i <= step ? brand.aqua : t.line }} />
           ))}
         </Row>
@@ -82,22 +91,55 @@ export default function Bienvenida() {
             {goals.map((g) => <Chip key={g} label={g} selected={goal === g} onPress={() => setGoal(g)} />)}
           </Row>
         </>
-      ) : (
+      ) : step === 2 ? (
         <>
           <H1>Tu punto de partida.</H1>
-          <Body muted>Con esto medimos tu avance. Puedes anotar nuevas mediciones cuando quieras.</Body>
+          <Body muted>Con esto medimos tu avance y calculamos tus calorías. Puedes anotar nuevas mediciones cuando quieras.</Body>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <Stepper label="Peso actual (kg)" value={fmtKg(weight)} onDown={() => setWeight((w) => Math.max(30, w - 0.5))} onUp={() => setWeight((w) => w + 0.5)} />
             <Stepper label="Peso objetivo (kg)" value={fmtKg(target)} onDown={() => setTarget((w) => Math.max(30, w - 0.5))} onUp={() => setTarget((w) => w + 0.5)} />
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Stepper label="Estatura (cm)" value={String(height)} onDown={() => setHeight((h) => Math.max(120, h - 1))} onUp={() => setHeight((h) => Math.min(230, h + 1))} />
+            <Stepper label="Edad" value={String(age)} onDown={() => setAge((a) => Math.max(14, a - 1))} onUp={() => setAge((a) => Math.min(90, a + 1))} />
+          </View>
+          <Label>Sexo</Label>
+          <Row style={{ flexWrap: 'wrap' }}>
+            {(['hombre', 'mujer', 'otro'] as const).map((x) => <Chip key={x} label={x} selected={sex === x} onPress={() => setSex(sex === x ? null : x)} />)}
+          </Row>
+        </>
+      ) : (
+        <>
+          <H1>Tus calorías.</H1>
+          <Body muted>Tu actividad diaria fuera del gimnasio. Ya consideramos que entrenas.</Body>
+          <View style={{ gap: 8 }}>
+            {activities.map((a) => (
+              <Option key={a.key} title={a.label} hint={a.hint} selected={activity === a.key} onPress={() => setActivity(a.key)} />
+            ))}
+          </View>
+          <View style={{ borderRadius: 18, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, padding: 16, gap: 10 }}>
+            <Row style={{ gap: 24 }}>
+              <View>
+                <Text style={{ fontFamily: fonts.display, fontSize: 30, color: t.text }}>{maintenance}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>kcal de mantención</Text>
+              </View>
+              <View>
+                <Text style={{ fontFamily: fonts.display, fontSize: 30, color: brand.aquaStrong }}>{goalKcal(maintenance, goal ?? 'Hipertrofia')}</Text>
+                <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>kcal para empezar</Text>
+              </View>
+            </Row>
+            <Body muted style={{ fontSize: 13 }}>
+              Es una referencia para comenzar la dieta según tu objetivo ({(goal ?? 'Hipertrofia').toLowerCase()}). Los días que entrenes la meta sube un poco y los de descanso baja. Revisa tu peso por 2 o 3 semanas y ajusta en Comida.
+            </Body>
           </View>
         </>
       )}
 
       <View style={{ gap: 6, marginTop: 8 }}>
-        <Button title={step < 2 ? 'Siguiente' : 'Listo'} disabled={!canNext} onPress={() => (step < 2 ? setStep(step + 1) : finish())} />
+        <Button title={step < last ? 'Siguiente' : 'Listo'} disabled={!canNext} onPress={() => (step < last ? setStep(step + 1) : finish())} />
         {step > 0 ? <Button title="Atrás" kind="ghost" onPress={() => setStep(step - 1)} /> : null}
       </View>
-      {step === 2 ? <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, textAlign: 'center' }}>Tus datos quedan solo en este teléfono.</Text> : null}
+      {step === last ? <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, textAlign: 'center' }}>Tus datos quedan solo en este teléfono.</Text> : null}
     </Screen>
   );
 }

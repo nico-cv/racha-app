@@ -11,7 +11,8 @@ export default function NuevoAlimento() {
   const params = useLocalSearchParams<{ name?: string }>();
   const [name, setName] = useState(params.name ?? '');
   const [portion, setPortion] = useState('');
-  const [vals, setVals] = useState({ kcal: '', protein: '', carbs: '', fat: '' });
+  const [grams, setGrams] = useState('');
+  const [vals, setVals] = useState({ kcal: '', protein: '', carbs: '', fat: '', fiber: '', sugar: '', satFat: '', sodium: '' });
   const num = (x: string) => Number(x.replace(',', '.'));
   const p = num(vals.protein) || 0;
   const c = num(vals.carbs) || 0;
@@ -22,7 +23,21 @@ export default function NuevoAlimento() {
 
   const save = () => {
     setState((st) => ({
-      customFoods: [{ id: uid('food'), name: name.trim(), portion: portion.trim() || '1 porción', kcal: Math.round(kcal), protein: p, carbs: c, fat: f, custom: true }, ...st.customFoods],
+      customFoods: [
+        {
+          id: uid('food'),
+          name: name.trim(),
+          portion: portion.trim() || (num(grams) > 0 ? `${num(grams)} g` : '1 porción'),
+          grams: num(grams) > 0 ? num(grams) : undefined,
+          kcal: Math.round(kcal),
+          protein: p,
+          carbs: c,
+          fat: f,
+          micros: Object.fromEntries((['fiber', 'sugar', 'satFat', 'sodium'] as const).filter((k) => vals[k].trim() !== '').map((k) => [k, num(vals[k])])),
+          custom: true,
+        },
+        ...st.customFoods,
+      ],
     }));
     router.back();
   };
@@ -45,7 +60,10 @@ export default function NuevoAlimento() {
   return (
     <Screen padTop={false}>
       {field('Nombre', name, setName, 'Ej.: Barra de proteína')}
-      {field('Porción', portion, setPortion, 'Ej.: 1 barra (45 g)')}
+      <Row style={{ gap: 10, alignItems: 'flex-end' }}>
+        <View style={{ flex: 2 }}>{field('Porción', portion, setPortion, 'Ej.: 1 barra')}</View>
+        {field('Gramos', grams, setGrams, '45', true)}
+      </Row>
       <Label>Por porción</Label>
       <Row style={{ gap: 10 }}>
         {field('Proteína (g)', vals.protein, (v) => setVals({ ...vals, protein: v }), '0', true)}
@@ -53,7 +71,16 @@ export default function NuevoAlimento() {
         {field('Grasas (g)', vals.fat, (v) => setVals({ ...vals, fat: v }), '0', true)}
       </Row>
       {field('Calorías', vals.kcal, (v) => setVals({ ...vals, kcal: v }), estimated ? String(estimated) : '0', true)}
-      <Body muted style={{ fontSize: 13 }}>Si dejas las calorías vacías, se calculan con los macros.</Body>
+      <Body muted style={{ fontSize: 13 }}>Si dejas las calorías vacías, se calculan con los macros. Con los gramos de la porción puedes anotarlo por cantidad.</Body>
+      <Label>Opcional, de la etiqueta</Label>
+      <Row style={{ gap: 10 }}>
+        {field('Fibra (g)', vals.fiber, (v) => setVals({ ...vals, fiber: v }), '–', true)}
+        {field('Azúcares (g)', vals.sugar, (v) => setVals({ ...vals, sugar: v }), '–', true)}
+      </Row>
+      <Row style={{ gap: 10 }}>
+        {field('Grasa saturada (g)', vals.satFat, (v) => setVals({ ...vals, satFat: v }), '–', true)}
+        {field('Sodio (mg)', vals.sodium, (v) => setVals({ ...vals, sodium: v }), '–', true)}
+      </Row>
       <Button title="Guardar alimento" disabled={!ok} onPress={save} />
     </Screen>
   );

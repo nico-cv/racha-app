@@ -5,6 +5,7 @@ import Feather from '@expo/vector-icons/Feather';
 import { Button, Chip, Row, Stepper } from '../../components/ui';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { Food, Meal } from '../../data/types';
+import { foodPhotoAvailable } from '../../data/foodPhoto';
 import { findFood, fmtServ, meals, newEntry, recentFoodIds, searchFoods, startOfDay } from '../../domain/nutrition';
 import { brand, fonts, useTheme } from '../../theme';
 
@@ -18,6 +19,8 @@ export default function AgregarComida() {
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [servings, setServings] = useState(1);
+  const [byGrams, setByGrams] = useState(true);
+  const [gramsText, setGramsText] = useState('');
   const [added, setAdded] = useState<string[]>([]);
   const day = params.day ? Number(params.day) : startOfDay();
   const s = getState();
@@ -34,11 +37,24 @@ export default function AgregarComida() {
   const toggleFav = (id: string) =>
     setState((st) => ({ favoriteFoods: st.favoriteFoods.includes(id) ? st.favoriteFoods.filter((x) => x !== id) : [id, ...st.favoriteFoods] }));
 
-  const add = (food: Food) => {
-    setState((st) => ({ foodLog: [...st.foodLog, newEntry(food, meal, day, servings, uid('fe'))] }));
-    setAdded((a) => [...a, food.name]);
-    setPicked(null);
+  const servingsFor = (food: Food) => {
+    if (!byGrams || !food.grams) return servings;
+    const g = Number(gramsText.replace(',', '.'));
+    return g > 0 ? g / food.grams : 0;
+  };
+
+  const pick = (food: Food | null) => {
+    setPicked(food?.id ?? null);
     setServings(1);
+    setGramsText(food?.grams ? String(food.grams) : '');
+  };
+
+  const add = (food: Food) => {
+    const n = servingsFor(food);
+    if (!(n > 0)) return;
+    setState((st) => ({ foodLog: [...st.foodLog, newEntry(food, meal, day, n, uid('fe'))] }));
+    setAdded((a) => [...a, food.name]);
+    pick(null);
     setQ('');
   };
 
@@ -64,6 +80,18 @@ export default function AgregarComida() {
             style={{ flex: 1, height: 48, fontFamily: fonts.body, fontSize: 16, color: t.text }}
           />
         </Row>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !foodPhotoAvailable }}
+          disabled={!foodPhotoAvailable}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 14, borderWidth: 1, borderStyle: 'dashed', borderColor: t.line, opacity: foodPhotoAvailable ? 1 : 0.6 }}
+        >
+          <Feather name="camera" size={18} color={t.muted} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text }}>Foto del plato con IA</Text>
+            <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>Llega cuando la app tenga nube</Text>
+          </View>
+        </Pressable>
         {added.length ? (
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: brand.aquaStrong }}>
             Anotado: {added.join(', ')}
@@ -85,7 +113,7 @@ export default function AgregarComida() {
           const fav = favorites.includes(f.id);
           return (
             <View style={{ backgroundColor: t.surface, borderWidth: isPicked ? 2 : 1, borderColor: isPicked ? brand.aqua : t.line, borderRadius: 14, padding: 12, gap: 10 }}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Elegir ${f.name}`} onPress={() => { setPicked(isPicked ? null : f.id); setServings(1); }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Elegir ${f.name}`} onPress={() => pick(isPicked ? null : f)}>
                 <Row style={{ alignItems: 'flex-start' }}>
                   <View style={{ flex: 1 }}>
                     <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>{f.name}</Text>
@@ -100,10 +128,32 @@ export default function AgregarComida() {
                 </Row>
               </Pressable>
               {isPicked ? (
-                <Row style={{ gap: 10, alignItems: 'flex-end' }}>
-                  <Stepper label="Porciones" value={fmtServ(servings)} onDown={() => step(-1)} onUp={() => step(1)} />
-                  <Button title={`Anotar · ${Math.round(f.kcal * servings)} kcal`} style={{ flex: 1.3, minHeight: 52 }} onPress={() => add(f)} />
-                </Row>
+                <View style={{ gap: 8 }}>
+                  {f.grams ? (
+                    <Row style={{ gap: 6 }}>
+                      <Chip label="Gramos" selected={byGrams} onPress={() => setByGrams(true)} />
+                      <Chip label="Porciones" selected={!byGrams} onPress={() => setByGrams(false)} />
+                    </Row>
+                  ) : null}
+                  <Row style={{ gap: 10, alignItems: 'flex-end' }}>
+                    {byGrams && f.grams ? (
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted, marginBottom: 4 }}>Cantidad (g)</Text>
+                        <TextInput
+                          value={gramsText}
+                          onChangeText={setGramsText}
+                          keyboardType="decimal-pad"
+                          selectTextOnFocus
+                          accessibilityLabel="Cantidad en gramos"
+                          style={{ height: 52, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.bg, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 19, color: t.text }}
+                        />
+                      </View>
+                    ) : (
+                      <Stepper label="Porciones" value={fmtServ(servings)} onDown={() => step(-1)} onUp={() => step(1)} />
+                    )}
+                    <Button title={`Anotar · ${Math.round(f.kcal * servingsFor(f))} kcal`} disabled={!(servingsFor(f) > 0)} style={{ flex: 1.3, minHeight: 52 }} onPress={() => add(f)} />
+                  </Row>
+                </View>
               ) : null}
             </View>
           );

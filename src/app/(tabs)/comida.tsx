@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
-import { KcalRing, MacroBars } from '../../components/NutritionSummary';
+import { CaloriesBlock, MacrosBlock, MicrosBlock } from '../../components/DayNutrition';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, Stepper } from '../../components/ui';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { FoodEntry, Meal } from '../../data/types';
-import { dailyTarget, entriesOn, entryMacros, fmtServ, meals, stampFor, startOfDay, sumMacros } from '../../domain/nutrition';
+import { dailyTarget, entriesOn, entriesWithoutMicros, entryMacros, fmtServ, meals, microGoals, stampFor, startOfDay, sumMacros, sumMicros, trainingDayAuto } from '../../domain/nutrition';
 import { brand, fonts, useTheme } from '../../theme';
 
 const DAY = 86400000;
@@ -55,21 +55,17 @@ export default function Comida() {
 
       <Card style={{ gap: 14 }}>
         <Row style={{ justifyContent: 'space-between' }}>
-          <Label>Meta del día</Label>
+          <Label>Calorías</Label>
           <Pill label={target.training ? 'Día de entrenamiento' : 'Día de descanso'} tone={target.training ? 'aqua' : 'muted'} />
         </Row>
-        <Row style={{ gap: 18, alignItems: 'center' }}>
-          <KcalRing eaten={eaten.kcal} target={target.kcal} />
-          <MacroBars eaten={eaten} target={target} />
-        </Row>
-        <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.muted }}>
-          <Text style={{ fontFamily: fonts.displayBold, color: t.text }}>{Math.round(eaten.kcal)}</Text> de {target.kcal} kcal
-          {target.auto ? ' · meta calculada con tu perfil y objetivo' : ' · meta fijada por ti'}
+        <CaloriesBlock eaten={eaten.kcal} target={target} />
+        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>
+          {target.auto ? `Meta calculada con tu perfil y objetivo · mantención ${target.maintenance} kcal` : 'Meta fijada por ti'}
         </Text>
         {target.missing.length ? (
           <Pressable accessibilityRole="link" onPress={() => router.push('/perfil')}>
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: brand.orange }}>
-              Falta tu {target.missing.join(' y ')} en Perfil para afinar la meta. Tocar para completar.
+              Falta tu {target.missing.join(', ')} en Perfil para afinar la meta. Tocar para completar.
             </Text>
           </Pressable>
         ) : null}
@@ -80,7 +76,7 @@ export default function Comida() {
           <View style={{ gap: 10 }}>
             <Body muted style={{ fontSize: 13 }}>Valores para un día de entrenamiento. Los días de descanso bajan las calorías solas.</Body>
             {(() => {
-              const base = s.nutritionOverride ?? (() => { const tt = dailyTarget({ ...s, nutritionOverride: null }, day); return { kcal: tt.training ? tt.kcal : Math.round((tt.kcal * 1.65) / 1.4 / 10) * 10, protein: tt.protein }; })();
+              const base = s.nutritionOverride ?? trainingDayAuto(s);
               return (
                 <Row style={{ gap: 10 }}>
                   <Stepper label="Calorías" value={String(base.kcal)} onDown={() => setOverride(base.kcal - 50, base.protein)} onUp={() => setOverride(base.kcal + 50, base.protein)} />
@@ -93,6 +89,15 @@ export default function Comida() {
         ) : null}
       </Card>
 
+      <Card>
+        <MacrosBlock eaten={eaten} target={target} />
+      </Card>
+
+      <Card>
+        <MicrosBlock eaten={sumMicros(entries)} goals={microGoals(s, target.kcal)} missing={entriesWithoutMicros(entries)} />
+      </Card>
+
+      <Label style={{ marginTop: 6 }}>Comidas</Label>
       {meals.map((m) => {
         const list = entries.filter((e) => e.meal === m.key);
         const total = sumMacros(list);
@@ -117,7 +122,7 @@ export default function Comida() {
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>{e.name}</Text>
                         <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>
-                          {fmtServ(e.servings)} × {e.portion} · P {Math.round(mm.protein)} · C {Math.round(mm.carbs)} · G {Math.round(mm.fat)}
+                          {e.grams ? `${Math.round(e.grams * e.servings)} g` : `${fmtServ(e.servings)} × ${e.portion}`} · P {Math.round(mm.protein)} · C {Math.round(mm.carbs)} · G {Math.round(mm.fat)}
                         </Text>
                       </View>
                       <Text style={{ fontFamily: fonts.displayBold, fontSize: 15, color: t.text }}>{Math.round(mm.kcal)}</Text>
@@ -125,12 +130,21 @@ export default function Comida() {
                   </Pressable>
                   {isOpen ? (
                     <Row style={{ gap: 10, alignItems: 'flex-end' }}>
-                      <Stepper
-                        label="Porciones"
-                        value={fmtServ(e.servings)}
-                        onDown={() => update(e.id, (x) => ({ ...x, servings: Math.max(0.25, x.servings - (x.servings <= 1 ? 0.25 : 0.5)) }))}
-                        onUp={() => update(e.id, (x) => ({ ...x, servings: x.servings + (x.servings < 1 ? 0.25 : 0.5) }))}
-                      />
+                      {e.grams ? (
+                        <Stepper
+                          label="Gramos"
+                          value={String(Math.round(e.grams * e.servings))}
+                          onDown={() => update(e.id, (x) => ({ ...x, servings: Math.max(5, Math.round(x.grams! * x.servings) - 10) / x.grams! }))}
+                          onUp={() => update(e.id, (x) => ({ ...x, servings: (Math.round(x.grams! * x.servings) + 10) / x.grams! }))}
+                        />
+                      ) : (
+                        <Stepper
+                          label="Porciones"
+                          value={fmtServ(e.servings)}
+                          onDown={() => update(e.id, (x) => ({ ...x, servings: Math.max(0.25, x.servings - (x.servings <= 1 ? 0.25 : 0.5)) }))}
+                          onUp={() => update(e.id, (x) => ({ ...x, servings: x.servings + (x.servings < 1 ? 0.25 : 0.5) }))}
+                        />
+                      )}
                       <Button title="Quitar" kind="danger" style={{ minHeight: 52 }} onPress={() => { update(e.id, () => null); setOpen(null); }} />
                     </Row>
                   ) : null}

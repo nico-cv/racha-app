@@ -27,7 +27,6 @@ export default function TabLayout() {
       {/* El cronómetro sigue disponible desde Hoy; su lugar en la barra lo ocupa Comida. */}
       <Tabs.Screen name="cronometro" options={{ title: 'Cronómetro', href: null }} />
       <Tabs.Screen name="ejercicios" options={{ title: 'Ejercicios', tabBarIcon: icon('list') }} />
-      <Tabs.Screen name="progreso" options={{ title: 'Progreso', tabBarIcon: icon('trending-up') }} />
       <Tabs.Screen name="perfil" options={{ title: 'Perfil', tabBarIcon: icon('user') }} />
     </Tabs>
   );

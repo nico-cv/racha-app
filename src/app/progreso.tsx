@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { BodyMap } from '../../components/BodyMap';
-import { CardioLogList } from '../../components/CardioLogList';
-import { Body, Card, Chip, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
-import { VolumeList } from '../../components/VolumeList';
-import { WeekFood } from '../../components/WeekFood';
-import { getState, useStore } from '../../data/store';
-import { bestE1rm, findExercise, loggedVolumeSince, plannedWeekVolume, sessionStats, startOfWeek } from '../../domain/training';
-import { brand, fonts, useTheme } from '../../theme';
+import { BodyMap } from '../components/BodyMap';
+import { CardioLogList } from '../components/CardioLogList';
+import { Body, Card, Chip, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../components/ui';
+import { VolumeList } from '../components/VolumeList';
+import { WeekFood } from '../components/WeekFood';
+import { getState, useStore } from '../data/store';
+import { bestE1rm, findExercise, loggedVolumeSince, plannedWeekVolume, sessionStats, startOfWeek } from '../domain/training';
+import { brand, fonts, useTheme } from '../theme';
 
 export default function Progreso() {
   const t = useTheme();
@@ -41,9 +41,7 @@ export default function Progreso() {
   const wMax = Math.max(...weights.map((m) => m.weightKg), target ?? -Infinity);
 
   return (
-    <Screen>
-      <H1>Progreso</H1>
-
+    <Screen padTop={false}>
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Volumen semanal</Label>
@@ -107,7 +105,7 @@ export default function Progreso() {
               ))}
             </View>
           ) : null}
-          <Pressable accessibilityRole="link" onPress={() => router.push('/perfil')}>
+          <Pressable accessibilityRole="link" onPress={() => router.back()}>
             <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted, textDecorationLine: 'underline' }}>Anotar nueva medición en Perfil</Text>
           </Pressable>
         </Card>

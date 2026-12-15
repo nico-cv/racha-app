@@ -1,7 +1,5 @@
 import { Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
-import type { Macros } from '../data/types';
-import type { Target } from '../domain/nutrition';
 import { brand, fonts, useTheme } from '../theme';
 
 // Anillo de calorías: aqua mientras vas bajo la meta, naranja si te pasas.
@@ -51,17 +49,6 @@ export function MacroBar({ label, value, target, color }: { label: string; value
       <View style={{ height: 8, borderRadius: 4, backgroundColor: t.line, overflow: 'hidden' }}>
         <View style={{ width: `${pct * 100}%`, height: '100%', borderRadius: 4, backgroundColor: color }} />
       </View>
-    </View>
-  );
-}
-
-export function MacroBars({ eaten, target }: { eaten: Macros; target: Target }) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: 10, flex: 1 }}>
-      <MacroBar label="Proteína" value={eaten.protein} target={target.protein} color={brand.orange} />
-      <MacroBar label="Carbohidratos" value={eaten.carbs} target={target.carbs} color={brand.aqua} />
-      <MacroBar label="Grasas" value={eaten.fat} target={target.fat} color={t.mode === 'dark' ? '#F5F5F2' : '#5E5E5A'} />
     </View>
   );
 }
