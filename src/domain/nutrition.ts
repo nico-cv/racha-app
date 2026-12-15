@@ -1,6 +1,6 @@
 import { foods } from '../catalog/foods';
 import type { AppState } from '../data/store';
-import type { Activity, Food, FoodEntry, Goal, Macros, Meal, Micros, Profile } from '../data/types';
+import type { Activity, Food, FoodEntry, Goal, MacroSplit, Macros, Meal, Micros, Profile } from '../data/types';
 import { effectiveDay, latestBodyWeight, weekSessions } from './training';
 
 export const meals: { key: Meal; label: string }[] = [
@@ -127,9 +127,19 @@ export function dailyTarget(s: AppState, dayStart: number): Target {
 
   const o = s.nutritionOverride;
   if (o) {
-    // La meta manual vale para los días de entrenamiento; en descanso baja lo mismo que bajaría la automática.
-    kcal = training ? o.kcal : Math.round((o.kcal * REST) / TRAIN / 10) * 10;
+    // La meta manual vale para los días de entrenamiento; en descanso baja lo mismo que bajaría la automática, salvo que se pida igual todos los días.
+    kcal = training || o.sameEveryDay ? o.kcal : Math.round((o.kcal * REST) / TRAIN / 10) * 10;
     protein = o.protein;
+    if (o.split) {
+      // Reparto fijado a mano: los gramos salen de los porcentajes.
+      return {
+        kcal,
+        protein: Math.round((kcal * o.split.protein) / 100 / 4),
+        carbs: Math.round((kcal * o.split.carbs) / 100 / 4),
+        fat: Math.round((kcal * o.split.fat) / 100 / 9),
+        auto: false, training, missing: [], maintenance,
+      };
+    }
   }
   const fat = Math.round(Math.max(kg * 0.8, (kcal * 0.25) / 9));
   const carbs = Math.max(0, Math.round((kcal - protein * 4 - fat * 9) / 4));
@@ -139,8 +149,33 @@ export function dailyTarget(s: AppState, dayStart: number): Target {
 // Meta automática de un día de entrenamiento (punto de partida para ajustarla a mano).
 export function trainingDayAuto(s: AppState) {
   const t = dailyTarget({ ...s, nutritionOverride: null }, startOfDay());
-  return { kcal: t.training ? t.kcal : Math.round((t.kcal * TRAIN) / REST / 10) * 10, protein: t.protein };
+  const kcal = t.training ? t.kcal : Math.round((t.kcal * TRAIN) / REST / 10) * 10;
+  return { kcal, protein: t.protein, split: splitOf(t) };
 }
+
+// Porcentaje de calorías de cada macro, redondeado a 5 y sumando 100.
+export function splitOf(m: Macros): MacroSplit {
+  const total = Math.max(1, m.protein * 4 + m.carbs * 4 + m.fat * 9);
+  const protein = Math.round(((m.protein * 4) / total) * 20) * 5;
+  const fat = Math.round(((m.fat * 9) / total) * 20) * 5;
+  return { protein, fat, carbs: Math.max(0, 100 - protein - fat) };
+}
+
+// Cambia un macro y compensa con otro para que el total siga en 100 %.
+export function rebalance(split: MacroSplit, key: keyof MacroSplit, value: number): MacroSplit {
+  const v = Math.max(5, Math.min(80, Math.round(value)));
+  const other: keyof MacroSplit = key === 'carbs' ? 'fat' : 'carbs';
+  const rest = 100 - v - split[(['protein', 'carbs', 'fat'] as const).find((k) => k !== key && k !== other)!];
+  if (rest < 5) return split;
+  return { ...split, [key]: v, [other]: rest };
+}
+
+export const splitPresets: { label: string; split: MacroSplit }[] = [
+  { label: 'Equilibrado', split: { protein: 30, carbs: 40, fat: 30 } },
+  { label: 'Alto en proteína', split: { protein: 35, carbs: 40, fat: 25 } },
+  { label: 'Rendimiento', split: { protein: 25, carbs: 55, fat: 20 } },
+  { label: 'Bajo en carbohidratos', split: { protein: 35, carbs: 25, fat: 40 } },
+];
 
 // Micronutrientes: metas diarias de referencia (adultos) y límites máximos.
 export type MicroKey = keyof Micros;

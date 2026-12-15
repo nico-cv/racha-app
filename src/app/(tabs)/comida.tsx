@@ -3,10 +3,10 @@ import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import { CaloriesBlock, MacrosBlock, MicrosBlock } from '../../components/DayNutrition';
-import { Body, Button, Card, H1, Label, Pill, Row, Screen, Stepper } from '../../components/ui';
+import { Body, Button, Card, Chip, H1, Label, Pill, Row, Screen, Stepper } from '../../components/ui';
 import { getState, setState, uid, useStore } from '../../data/store';
 import type { FoodEntry, Meal } from '../../data/types';
-import { dailyTarget, entriesOn, entriesWithoutMicros, entryMacros, fmtServ, meals, microGoals, stampFor, startOfDay, sumMacros, sumMicros, trainingDayAuto } from '../../domain/nutrition';
+import { dailyTarget, entriesOn, entriesWithoutMicros, entryMacros, fmtServ, meals, microGoals, rebalance, splitOf, splitPresets, stampFor, startOfDay, sumMacros, sumMicros, trainingDayAuto } from '../../domain/nutrition';
 import { brand, fonts, useTheme } from '../../theme';
 
 const DAY = 86400000;
@@ -40,7 +40,6 @@ export default function Comida() {
     setState((st) => ({ foodLog: [...st.foodLog, ...from.map((e) => ({ ...e, id: uid('fe'), date }))] }));
   };
 
-  const setOverride = (kcal: number, protein: number) => setState({ nutritionOverride: { kcal: Math.max(1000, kcal), protein: Math.max(40, protein) } });
 
   return (
     <Screen>
@@ -70,18 +69,56 @@ export default function Comida() {
           </Pressable>
         ) : null}
         <Pressable accessibilityRole="button" onPress={() => setEditingTarget(!editingTarget)} hitSlop={6}>
-          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text, textDecorationLine: 'underline' }}>{editingTarget ? 'Listo' : 'Ajustar meta'}</Text>
+          <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.text, textDecorationLine: 'underline' }}>{editingTarget ? 'Listo' : 'Editar calorías y macros'}</Text>
         </Pressable>
         {editingTarget ? (
           <View style={{ gap: 10 }}>
-            <Body muted style={{ fontSize: 13 }}>Valores para un día de entrenamiento. Los días de descanso bajan las calorías solas.</Body>
             {(() => {
-              const base = s.nutritionOverride ?? trainingDayAuto(s);
+              const auto = trainingDayAuto(s);
+              const base = { kcal: override?.kcal ?? auto.kcal, split: override?.split ?? (override ? splitOf(dailyTarget(s, day)) : auto.split), sameEveryDay: override?.sameEveryDay ?? false };
+              const save = (p: Partial<typeof base>) => {
+                const next = { ...base, ...p };
+                const kcal = Math.max(1000, Math.min(6000, Math.round(next.kcal)));
+                setState({ nutritionOverride: { kcal, protein: Math.round((kcal * next.split.protein) / 100 / 4), split: next.split, sameEveryDay: next.sameEveryDay } });
+              };
+              const macros = [
+                { key: 'protein' as const, label: 'Proteína', per: 4 },
+                { key: 'carbs' as const, label: 'Carbohidratos', per: 4 },
+                { key: 'fat' as const, label: 'Grasas', per: 9 },
+              ];
               return (
-                <Row style={{ gap: 10 }}>
-                  <Stepper label="Calorías" value={String(base.kcal)} onDown={() => setOverride(base.kcal - 50, base.protein)} onUp={() => setOverride(base.kcal + 50, base.protein)} onSet={(n) => n !== null && setOverride(n, base.protein)} decimals={false} />
-                  <Stepper label="Proteína (g)" value={String(base.protein)} onDown={() => setOverride(base.kcal, base.protein - 5)} onUp={() => setOverride(base.kcal, base.protein + 5)} onSet={(n) => n !== null && setOverride(base.kcal, n)} decimals={false} />
-                </Row>
+                <>
+                  <Stepper label={base.sameEveryDay ? 'Calorías por día' : 'Calorías en día de entrenamiento'} value={String(base.kcal)} onDown={() => save({ kcal: base.kcal - 50 })} onUp={() => save({ kcal: base.kcal + 50 })} onSet={(n) => n !== null && save({ kcal: n })} decimals={false} />
+                  <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+                    <Chip label="Bajar en días de descanso" selected={!base.sameEveryDay} onPress={() => save({ sameEveryDay: false })} />
+                    <Chip label="Igual todos los días" selected={base.sameEveryDay} onPress={() => save({ sameEveryDay: true })} />
+                  </Row>
+                  <Text style={{ fontFamily: fonts.bodySemi, fontSize: 13, color: t.muted, marginTop: 4 }}>Reparto de macros (% de las calorías)</Text>
+                  <Row style={{ flexWrap: 'wrap', gap: 6 }}>
+                    {splitPresets.map((p) => (
+                      <Chip key={p.label} label={p.label} selected={p.split.protein === base.split.protein && p.split.carbs === base.split.carbs && p.split.fat === base.split.fat} onPress={() => save({ split: p.split })} />
+                    ))}
+                  </Row>
+                  {macros.map((m) => (
+                    <Row key={m.key} style={{ gap: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.text }}>{m.label}</Text>
+                        <Text style={{ fontFamily: fonts.body, fontSize: 12, color: t.muted }}>{Math.round((base.kcal * base.split[m.key]) / 100 / m.per)} g</Text>
+                      </View>
+                      <View style={{ width: 170, flexDirection: 'row' }}>
+                        <Stepper
+                          label={`${m.label} (%)`}
+                          value={`${base.split[m.key]}`}
+                          onDown={() => save({ split: rebalance(base.split, m.key, base.split[m.key] - 5) })}
+                          onUp={() => save({ split: rebalance(base.split, m.key, base.split[m.key] + 5) })}
+                          onSet={(n) => n !== null && save({ split: rebalance(base.split, m.key, n) })}
+                          decimals={false}
+                        />
+                      </View>
+                    </Row>
+                  ))}
+                  <Body muted style={{ fontSize: 12 }}>Al subir un macro baja otro para sumar 100 %: proteína y grasas compensan con carbohidratos; carbohidratos, con grasas.</Body>
+                </>
               );
             })()}
             {override ? <Button title="Volver a la meta automática" kind="ghost" onPress={() => setState({ nutritionOverride: null })} /> : null}

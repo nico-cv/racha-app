@@ -201,4 +201,7 @@ export type FoodEntry = Macros & {
 };
 
 // Meta fijada a mano. Si es null, la app calcula la meta según perfil, objetivo y día de entrenamiento.
-export type NutritionOverride = { kcal: number; protein: number } | null;
+// split: % de las calorías para proteína, carbohidratos y grasas (suman 100). Sin split se usa la proteína en gramos.
+// sameEveryDay: la misma meta todos los días, sin bajar en descanso.
+export type MacroSplit = { protein: number; carbs: number; fat: number };
+export type NutritionOverride = { kcal: number; protein: number; split?: MacroSplit; sameEveryDay?: boolean } | null;
