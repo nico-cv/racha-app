@@ -1,12 +1,15 @@
 import { Redirect, Tabs } from 'expo-router';
 import type { ColorValue } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStore } from '../../data/store';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function TabLayout() {
   const t = useTheme();
   const profile = useStore((s) => s.profile);
+  // La barra queda sobre los botones de Android (atrás, inicio), no debajo de ellos.
+  const insets = useSafeAreaInsets();
   if (!profile) return <Redirect href="/bienvenida" />;
 
   const icon = (name: keyof typeof Feather.glyphMap) => function TabIcon({ color }: { color: ColorValue }) { return <Feather name={name} size={22} color={String(color)} />; };
@@ -17,7 +20,7 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: t.mode === 'dark' ? brand.aqua : t.text,
         tabBarInactiveTintColor: t.muted,
-        tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.line, height: 64, paddingTop: 6 },
+        tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.line, height: 64 + insets.bottom, paddingTop: 6, paddingBottom: insets.bottom + 6 },
         tabBarLabelStyle: { fontFamily: fonts.bodySemi, fontSize: 10 },
       }}
     >

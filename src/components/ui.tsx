@@ -6,7 +6,7 @@ import { brand, fonts, Theme, useTheme } from '../theme';
 export function Screen({ children, scroll = true, padTop = true, scrollEnabled = true }: { children: ReactNode; scroll?: boolean; padTop?: boolean; scrollEnabled?: boolean }) {
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const style = { paddingTop: padTop ? insets.top + 12 : 12, paddingHorizontal: 20, paddingBottom: 32, gap: 16 };
+  const style = { paddingTop: padTop ? insets.top + 12 : 12, paddingHorizontal: 20, paddingBottom: 32 + insets.bottom, gap: 16 };
   return scroll ? (
     <ScrollView scrollEnabled={scrollEnabled} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={style} keyboardShouldPersistTaps="handled">
       {children}
