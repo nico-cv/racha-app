@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Body, Button, Card, Chip, H1, Label, Pill, Row, Screen, Stepper, fmtDay, fmtKg } from '../../components/ui';
@@ -281,7 +282,7 @@ export default function Perfil() {
         <Row style={{ flexWrap: 'wrap' }}>{zones.map((z) => <Chip key={z} label={z} selected={profile.injuries.includes(z)} onPress={() => toggleZone(z)} />)}</Row>
       </Card>
 
-      <Body muted style={{ fontSize: 12, textAlign: 'center' }}>Tus datos se guardan solo en este teléfono. Racha · EST. 2026</Body>
+      <Body muted style={{ fontSize: 12, textAlign: 'center' }}>Tus datos se guardan solo en este teléfono. Racha {Constants.expoConfig?.version ?? ''} · EST. 2026</Body>
     </Screen>
   );
 }

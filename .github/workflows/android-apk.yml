@@ -55,6 +55,10 @@ jobs:
       - name: Revisar tipos
         run: npx tsc --noEmit
 
+      # Cada instalador lleva su número (1.0.N) para saber cuál está instalado en el teléfono.
+      - name: Poner número de versión
+        run: node -e "const f='app.json',j=require('./'+f);j.expo.version='1.0.${{ github.run_number }}';j.expo.android.versionCode=${{ github.run_number }};require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+
       - name: Generar proyecto Android
         run: npx expo prebuild --platform android --no-install
         env:
