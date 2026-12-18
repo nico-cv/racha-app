@@ -87,16 +87,16 @@ export function ExercisePicker({ visible, onClose, onPick, title = 'Elegir ejerc
           keyExtractor={(e) => e.id}
           keyboardShouldPersistTaps="handled"
           ListHeaderComponent={
-            q.trim() ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setCreating(true)}
-                style={({ pressed }) => ({ padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: brand.orange, opacity: pressed ? 0.8 : 1 })}
-              >
-                <Text style={{ fontFamily: fonts.bodySemi, fontSize: 16, color: t.text }}>+ Crear «{q.trim()}»</Text>
-                <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.muted }}>{list.length ? '¿No es ninguno de estos? Créalo y se agrega altiro.' : 'No está en la lista. Créalo y se agrega altiro.'}</Text>
-              </Pressable>
-            ) : undefined
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setCreating(true)}
+              style={({ pressed }) => ({ padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: brand.orange, opacity: pressed ? 0.8 : 1 })}
+            >
+              <Text style={{ fontFamily: fonts.bodySemi, fontSize: 16, color: t.text }}>{q.trim() ? `+ Crear «${q.trim()}»` : '+ Crear ejercicio nuevo'}</Text>
+              <Text style={{ fontFamily: fonts.body, fontSize: 13, color: t.muted }}>
+                {!q.trim() ? '¿No está en la lista? Créalo y se agrega altiro.' : list.length ? '¿No es ninguno de estos? Créalo y se agrega altiro.' : 'No está en la lista. Créalo y se agrega altiro.'}
+              </Text>
+            </Pressable>
           }
           contentContainerStyle={{ padding: 20, paddingBottom: insets.bottom + 20, gap: 8 }}
           renderItem={({ item }) => (
