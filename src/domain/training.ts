@@ -1,7 +1,7 @@
 import { exercises as baseExercises, Exercise } from '../catalog/exercises';
 import { muscleById, MuscleGroup, muscleGroups } from '../catalog/muscles';
 import { quickTemplateIds, splitByDays, templates } from '../catalog/templates';
-import { AppState, uid } from '../data/store';
+import { AppState, getState, setState, uid } from '../data/store';
 import type { BlockType, CardioType, Goal, LoggedSession, PlannedCardio, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
 
 export function allExercises(s: AppState): Exercise[] {
@@ -461,4 +461,30 @@ export function cardioPace(minutes: number, seconds: number | null | undefined, 
   const kmh = km / (sec / 3600);
   const paceSec = sec / km;
   return { kmh, pace: `${Math.floor(paceSec / 60)}:${String(Math.round(paceSec % 60)).padStart(2, '0')}` };
+}
+
+// Nombre para una copia: «Press banca» → «Press banca (2)»; si ya existe, (3), (4)…
+export function copyName(name: string, taken: string[]): string {
+  const base = name.replace(/\s\(\d+\)$/, '');
+  let n = 2;
+  while (taken.includes(`${base} (${n})`)) n++;
+  return `${base} (${n})`;
+}
+
+// Copia un ejercicio (del catálogo o propio) como ejercicio propio en la biblioteca, con sus ajustes de músculos.
+export function copyExerciseToLibrary(ex: Exercise): Exercise {
+  const s = getState();
+  const copy: Exercise = { ...ex, id: uid('ej'), name: copyName(ex.name, allExercises(s).map((e) => e.name)), custom: true, muscles: ex.muscles.map((m) => ({ ...m })) };
+  const personal = s.personalFactors[ex.id];
+  setState((st) => ({
+    customExercises: [...st.customExercises, copy],
+    personalFactors: personal ? { ...st.personalFactors, [copy.id]: { ...personal } } : st.personalFactors,
+  }));
+  return copy;
+}
+
+export function renameExercise(id: string, name: string) {
+  const clean = name.trim();
+  if (!clean) return;
+  setState((s) => ({ customExercises: s.customExercises.map((e) => (e.id === id ? { ...e, name: clean } : e)) }));
 }

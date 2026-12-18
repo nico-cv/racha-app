@@ -9,18 +9,39 @@ import { fonts, useTheme } from '../theme';
 const equipments: Equipment[] = ['barra', 'mancuernas', 'máquina', 'polea', 'peso corporal', 'kettlebell'];
 const loadTypes: LoadType[] = ['externa', 'peso corporal', 'peso corporal + lastre', 'asistida'];
 
-// Formulario para crear un ejercicio propio. Se usa en Ejercicios y al buscar uno que no existe.
-export function NewExerciseForm({ initialName = '', onSaved }: { initialName?: string; onSaved: (ex: Exercise) => void }) {
+// Formulario para crear un ejercicio propio (en Ejercicios y al buscar uno que no existe)
+// o para editar uno propio, si se pasa `initial`.
+export function NewExerciseForm({ initialName = '', initial, focusName, onSaved }: { initialName?: string; initial?: Exercise; focusName?: boolean; onSaved: (ex: Exercise) => void }) {
   const t = useTheme();
-  const [name, setName] = useState(initialName);
-  const [equipment, setEquipment] = useState<Equipment>('máquina');
-  const [kind, setKind] = useState<Exercise['kind']>('aislamiento');
-  const [loadType, setLoadType] = useState<LoadType>('externa');
-  const [principal, setPrincipal] = useState<string | null>(null);
-  const [secondary, setSecondary] = useState<string[]>([]);
+  const [name, setName] = useState(initial?.name ?? initialName);
+  const [equipment, setEquipment] = useState<Equipment>(initial?.equipment ?? 'máquina');
+  const [kind, setKind] = useState<Exercise['kind']>(initial?.kind ?? 'aislamiento');
+  const [loadType, setLoadType] = useState<LoadType>(initial?.loadType ?? 'externa');
+  const [principal, setPrincipal] = useState<string | null>(initial?.muscles.find((m) => m.role === 'principal')?.muscle ?? null);
+  const [secondary, setSecondary] = useState<string[]>(initial?.muscles.filter((m) => m.role === 'secundario').map((m) => m.muscle) ?? []);
 
   const save = () => {
     if (!name.trim() || !principal) return;
+    // Al editar se mantienen el id, el factor de cada secundario que siga y el resto de los datos.
+    const oldFactor = (m: string) => initial?.muscles.find((x) => x.muscle === m && x.role === 'secundario')?.factor ?? 50;
+    if (initial) {
+      const ex: Exercise = {
+        ...initial,
+        name: name.trim(),
+        equipment,
+        kind,
+        loadType,
+        bilateralDumbbells: equipment === 'mancuernas' || undefined,
+        muscles: [
+          { muscle: principal, role: 'principal', factor: 100 },
+          ...secondary.filter((m) => m !== principal).map((m) => ({ muscle: m, role: 'secundario' as const, factor: oldFactor(m) })),
+        ],
+        custom: true,
+      };
+      setState((s) => ({ customExercises: s.customExercises.map((e) => (e.id === ex.id ? ex : e)) }));
+      onSaved(ex);
+      return;
+    }
     const ex: Exercise = {
       id: uid('ej'),
       name: name.trim(),
@@ -49,6 +70,8 @@ export function NewExerciseForm({ initialName = '', onSaved }: { initialName?: s
         placeholder="Ej: Remo en máquina Hammer"
         placeholderTextColor={t.pending}
         accessibilityLabel="Nombre del ejercicio"
+        autoFocus={focusName}
+        selectTextOnFocus={focusName}
         style={{ fontFamily: fonts.bodyMedium, fontSize: 17, color: t.text, backgroundColor: t.surface, borderColor: t.line, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, height: 52 }}
       />
       <Label>Equipo</Label>
@@ -67,7 +90,7 @@ export function NewExerciseForm({ initialName = '', onSaved }: { initialName?: s
       <Label>Músculos secundarios (cuentan 50 %, lo ajustas después)</Label>
       <MuscleChips selected={secondary} disabled={principal} onToggle={(m) => setSecondary((s) => (s.includes(m) ? s.filter((x) => x !== m) : [...s, m]))} />
 
-      <Button title="Guardar ejercicio" disabled={!name.trim() || !principal} onPress={save} />
+      <Button title={initial ? 'Guardar cambios' : 'Guardar ejercicio'} disabled={!name.trim() || !principal} onPress={save} />
       {!principal ? <Body muted style={{ fontSize: 13, textAlign: 'center' }}>Elige nombre y músculo principal para guardar.</Body> : null}
     </Screen>
   );

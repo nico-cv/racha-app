@@ -6,6 +6,7 @@ import { muscleById } from '../../catalog/muscles';
 import { exerciseById } from '../../catalog/exercises';
 import { setState, useStore } from '../../data/store';
 import { historyFor } from '../../domain/catalogView';
+import { copyExerciseToLibrary } from '../../domain/training';
 import { brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
 
@@ -65,6 +66,19 @@ export default function EjercicioDetalle() {
         {ex.loadType !== 'externa' ? <Pill label={ex.loadType} tone="muted" /> : null}
         {ex.custom ? <Pill label="propio" tone="orange" /> : null}
       </Row>
+      <Row>
+        <Button
+          title="Copiar"
+          kind="secondary"
+          style={{ flex: 1, minHeight: 46 }}
+          onPress={() => {
+            const copy = copyExerciseToLibrary(ex);
+            router.push(`/ejercicio/editar/${copy.id}?copia=1`);
+          }}
+        />
+        {ex.custom ? <Button title="Editar" kind="secondary" style={{ flex: 1, minHeight: 46 }} onPress={() => router.push(`/ejercicio/editar/${ex.id}`)} /> : null}
+      </Row>
+      {!ex.custom ? <Body muted style={{ fontSize: 12 }}>Los del catálogo no se editan: cópialo y cambia la copia como quieras.</Body> : null}
       {ex.bilateralDumbbells ? <Body muted style={{ fontSize: 13 }}>Anota el peso de una mancuerna. El tonelaje lo cuenta por dos.</Body> : null}
       {warn.length ? (
         <Card style={{ borderColor: brand.orange, borderWidth: 2 }}>

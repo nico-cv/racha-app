@@ -6,12 +6,13 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { RachaMark } from '../../components/RachaMark';
+import { RenameModal } from '../../components/RenameModal';
 import { SortableList } from '../../components/SortableList';
 import { Body, Button, fmtClock, fmtDay } from '../../components/ui';
 import type { Exercise } from '../../catalog/exercises';
 import { getState, setState, useStore } from '../../data/store';
 import type { LoggedExercise, LoggedSession, LoggedSet } from '../../data/types';
-import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, latestBodyWeight, tonnageKg, trainedDays, weekSessions } from '../../domain/training';
+import { bestE1rm, copyExerciseToLibrary, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, latestBodyWeight, tonnageKg, renameExercise, trainedDays, weekSessions } from '../../domain/training';
 import { fmtNum, fmtWeight, fromUnit, round1, stepFor, toUnit, useUnit } from '../../domain/units';
 import { Theme, brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
@@ -45,6 +46,7 @@ export default function SesionScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [day] = useState(() => trainedDays(getState()) + 1);
 
   useEffect(() => {
@@ -310,12 +312,16 @@ export default function SesionScreen() {
       },
     ]);
 
-  // Copia el ejercicio justo debajo, con las mismas cargas y sin series hechas. Se muestra como «Nombre (2)».
+  // Copia el ejercicio a la biblioteca como «Nombre (2)», lo agrega justo debajo con las mismas cargas
+  // y abre el editor del nombre.
   const copyExercise = () => {
-    const copy: LoggedExercise = { ...log, sets: log.sets.map((x) => ({ ...x, doneAt: null, restSec: null })) };
+    if (!ex) return;
+    const lib = copyExerciseToLibrary(ex);
+    const copy: LoggedExercise = { ...log, exerciseId: lib.id, prescribedId: null, sets: log.sets.map((x) => ({ ...x, doneAt: null, restSec: null })) };
     patchSession((s) => ({ ...s, exercises: [...s.exercises.slice(0, idx + 1), copy, ...s.exercises.slice(idx + 1)] }));
     if (rest && rest.ex > idx) setRest({ ...rest, ex: rest.ex + 1 });
     setExIndex(idx + 1);
+    setRenaming({ id: lib.id, name: lib.name });
   };
 
   const goExercise = (i: number) => setExIndex(i);
@@ -454,6 +460,16 @@ export default function SesionScreen() {
       </ScrollView>
 
       {pickerModal}
+      <RenameModal
+        visible={!!renaming}
+        title="Nombre de la copia"
+        initial={renaming?.name ?? ''}
+        onClose={() => setRenaming(null)}
+        onSave={(name) => {
+          if (renaming) renameExercise(renaming.id, name);
+          setRenaming(null);
+        }}
+      />
     </View>
   );
 }
