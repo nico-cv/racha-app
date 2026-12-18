@@ -488,3 +488,27 @@ export function renameExercise(id: string, name: string) {
   if (!clean) return;
   setState((s) => ({ customExercises: s.customExercises.map((e) => (e.id === id ? { ...e, name: clean } : e)) }));
 }
+
+// Tonelaje por grupo muscular, semana a semana (lunes a domingo), de las últimas `weeks` semanas.
+// Cuenta solo sesiones terminadas; la más antigua va primero.
+export function weeklyGroupTonnage(s: AppState, weeks: number): { start: number; total: number; byGroup: Partial<Record<MuscleGroup, number>> }[] {
+  const out = [];
+  const thisWeek = startOfWeek();
+  for (let w = weeks - 1; w >= 0; w--) {
+    const start = startOfWeek(thisWeek - w * 7 * 86400000 + 3 * 3600000); // +3 h evita saltos por cambio de horario
+    const end = startOfWeek(start + 8 * 86400000);
+    const byGroup: Partial<Record<MuscleGroup, number>> = {};
+    const bw = latestBodyWeight(s);
+    let total = 0;
+    for (const ses of s.sessions) {
+      if (!ses.finishedAt || ses.skipped || ses.startedAt < start || ses.startedAt >= end) continue;
+      for (const m of sessionMuscleTonnage(s, ses)) byGroup[m.group] = (byGroup[m.group] ?? 0) + m.kg;
+      for (const e of ses.exercises) {
+        const ex = findExercise(s, e.exerciseId);
+        for (const x of e.sets) if (x.doneAt && x.type === 'efectiva') total += tonnageKg(ex, x.kg, x.reps, bw);
+      }
+    }
+    out.push({ start, total, byGroup });
+  }
+  return out;
+}
