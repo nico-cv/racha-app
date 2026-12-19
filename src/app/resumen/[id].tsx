@@ -4,8 +4,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
 import { getState, setState, useStore } from '../../data/store';
-import { createProgram, findExercise, plannedFromLogged, sessionMuscleTonnage, sessionStats, sessionVolume, trainedDays } from '../../domain/training';
-import { fmtWeight, toUnit, useUnit } from '../../domain/units';
+import { createProgram, findExercise, latestBodyWeight, plannedFromLogged, sessionMuscleTonnage, sessionStats, sessionVolume, tonnageKg, trainedDays } from '../../domain/training';
+import { fmtNum, fmtWeight, toUnit, useUnit } from '../../domain/units';
 import { updateWeekSessions } from '../../data/program';
 import { brand, fonts, useTheme } from '../../theme';
 
@@ -74,7 +74,7 @@ export default function Resumen() {
         <Pill label={fmtDay(session.startedAt)} tone="muted" />
       </Row>
       <Text style={{ fontFamily: fonts.display, fontSize: 14, letterSpacing: 2.5, color: brand.orange }}>DÍA {day} DE TU RACHA</Text>
-      <H1>{session.name}, hecha.</H1>
+      <H1>{fin ? `${session.name}, hecha.` : session.name}</H1>
 
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {[
@@ -91,7 +91,7 @@ export default function Resumen() {
 
       {stats.records.length ? (
         <Card style={{ borderColor: brand.orange, borderWidth: 2 }}>
-          <Label>Récords de hoy</Label>
+          <Label>{fin ? 'Récords de hoy' : 'Récords'}</Label>
           {stats.records.map((r) => (
             <Row key={r.exerciseId} style={{ justifyContent: 'space-between' }}>
               <Body style={{ flex: 1 }}>{findExercise(s, r.exerciseId)?.name}</Body>
@@ -102,6 +102,57 @@ export default function Resumen() {
           ))}
         </Card>
       ) : null}
+
+      <Card>
+        <Label>Detalle</Label>
+        {session.exercises.map((e, ei) => {
+          const ex = findExercise(s, e.exerciseId);
+          const bw = latestBodyWeight(s);
+          const kgLabel = `${unit}${ex?.bilateralDumbbells ? ' c/u' : ex?.loadType === 'asistida' ? ' asist.' : ex?.loadType === 'peso corporal + lastre' ? ' lastre' : ''}`;
+          const done = e.sets.filter((x) => x.doneAt);
+          const exTon = done.filter((x) => x.type === 'efectiva').reduce((n, x) => n + tonnageKg(ex, x.kg, x.reps, bw), 0);
+          let n = 0;
+          const cell = { flex: 1, textAlign: 'center' as const, fontFamily: fonts.bodySemi, fontSize: 14, color: t.text };
+          const head = { flex: 1, textAlign: 'center' as const, fontFamily: fonts.body, fontSize: 11, color: t.muted };
+          return (
+            <View key={ei} style={{ gap: 4, paddingTop: 10, borderTopWidth: ei ? 1 : 0, borderTopColor: t.line }}>
+              <Row style={{ justifyContent: 'space-between' }}>
+                <Pressable style={{ flex: 1 }} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${e.exerciseId}`)}>
+                  <Text style={{ fontFamily: fonts.bodyBold, fontSize: 15, color: t.text }}>{ex?.name ?? e.exerciseId}</Text>
+                </Pressable>
+                <Text style={{ fontFamily: fonts.displayBold, fontSize: 14, color: t.text }}>{fmtNum(toUnit(exTon, unit))} {unit}</Text>
+              </Row>
+              {done.length ? (
+                <>
+                  <View style={{ flexDirection: 'row' }}>
+                    <Text style={[head, { flex: 0, width: 36 }]}>Serie</Text>
+                    <Text style={head}>{kgLabel}</Text>
+                    <Text style={head}>Reps</Text>
+                    <Text style={head}>RIR</Text>
+                    <Text style={head}>Ton. {unit}</Text>
+                  </View>
+                  {e.sets.map((x, si) => {
+                    if (!x.doneAt) return null;
+                    const aprox = x.type === 'aprox';
+                    if (!aprox) n++;
+                    return (
+                      <View key={si} style={{ flexDirection: 'row', paddingVertical: 2 }}>
+                        <Text style={[cell, { flex: 0, width: 36, color: t.muted }]}>{aprox ? 'A' : n}</Text>
+                        <Text style={cell}>{fmtWeight(x.kg, unit)}</Text>
+                        <Text style={cell}>{x.reps}</Text>
+                        <Text style={cell}>{x.rir}</Text>
+                        <Text style={[cell, aprox && { color: t.muted }]}>{aprox ? '—' : fmtWeight(tonnageKg(ex, x.kg, x.reps, bw), unit)}</Text>
+                      </View>
+                    );
+                  })}
+                </>
+              ) : (
+                <Body muted style={{ fontSize: 13 }}>Sin series hechas.</Body>
+              )}
+            </View>
+          );
+        })}
+      </Card>
 
       {muscleTon.length ? (
         <Card>
@@ -127,6 +178,15 @@ export default function Resumen() {
         </Card>
       ) : null}
 
+      {!fin ? (
+        session.rating || session.note ? (
+          <Card>
+            <Label>Cómo te sentiste</Label>
+            {session.rating ? <Body>{session.rating} de 5</Body> : null}
+            {session.note ? <Body muted>{session.note}</Body> : null}
+          </Card>
+        ) : null
+      ) : (
       <Card>
         <Label>¿Cómo te sentiste?</Label>
         <Row style={{ justifyContent: 'space-between' }}>
@@ -155,8 +215,9 @@ export default function Resumen() {
           style={{ fontFamily: fonts.body, fontSize: 15, color: t.text, minHeight: 70, textAlignVertical: 'top', borderWidth: 1, borderColor: t.line, borderRadius: 12, padding: 12 }}
         />
       </Card>
+      )}
 
-      {!session.plannedSessionId ? (
+      {fin && !session.plannedSessionId ? (
         <Card>
           <Label>¿Lo guardas como rutina?</Label>
           <Check label="Registrar rutina" hint="Queda como sesión en tu rutina, con estos ejercicios y series." checked={register} onPress={() => { setRegister(!register); if (register) setRepeat(false); }} />
@@ -174,7 +235,7 @@ export default function Resumen() {
         </Card>
       ) : null}
 
-      <Button title="Listo" onPress={done} />
+      {fin ? <Button title="Listo" onPress={done} /> : null}
     </Screen>
   );
 }

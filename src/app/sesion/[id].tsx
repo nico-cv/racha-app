@@ -1,18 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Feather from '@expo/vector-icons/Feather';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { RachaMark } from '../../components/RachaMark';
+import { RenameModal } from '../../components/RenameModal';
+import { SortableList } from '../../components/SortableList';
 import { Body, Button, fmtClock, fmtDay } from '../../components/ui';
 import type { Exercise } from '../../catalog/exercises';
 import { getState, setState, useStore } from '../../data/store';
 import type { LoggedExercise, LoggedSession, LoggedSet } from '../../data/types';
-import { bestE1rm, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, latestBodyWeight, tonnageKg, trainedDays, weekSessions } from '../../domain/training';
+import { bestE1rm, copyExerciseToLibrary, defaultSets, e1rm, factorsFor, findExercise, lastSetsFor, latestBodyWeight, tonnageKg, renameExercise, trainedDays, weekSessions } from '../../domain/training';
 import { fmtNum, fmtWeight, fromUnit, round1, stepFor, toUnit, useUnit } from '../../domain/units';
 import { Theme, brand, fonts, useTheme } from '../../theme';
 import { confirmAction } from '../../components/confirm';
+
+// Un descanso de más de 15 minutos no se guarda: seguramente se olvidó la sesión abierta.
+const MAX_REST_SEC = 15 * 60;
+const ROW_H = 64;
+
+type Rest = { at: number; ex: number; set: number };
+
+// Nombre a mostrar: si el mismo ejercicio está repetido en la sesión, el segundo queda «Nombre (2)».
+function labelAt(exercises: LoggedExercise[], i: number) {
+  const id = exercises[i].exerciseId;
+  const name = findExercise(getState(), id)?.name ?? id;
+  const n = exercises.slice(0, i + 1).filter((e) => e.exerciseId === id).length;
+  return n > 1 ? `${name} (${n})` : name;
+}
 
 export default function SesionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -22,17 +39,30 @@ export default function SesionScreen() {
   const st = useMemo(() => styles(t), [t]);
   const insets = useSafeAreaInsets();
 
-  const [exIndex, setExIndex] = useState(0);
+  // null = vista de la rutina completa; un número = ese ejercicio abierto.
+  const [exIndex, setExIndex] = useState<number | null>(null);
   const unit = useUnit();
-  const [rest, setRest] = useState<{ at: number; ex: number; set: number } | null>(null);
+  const [rest, setRest] = useState<Rest | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [picker, setPicker] = useState<'add' | 'swap' | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [day] = useState(() => trainedDays(getState()) + 1);
 
   useEffect(() => {
     const h = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(h);
   }, []);
+
+  // El botón atrás de Android vuelve del ejercicio a la rutina, en vez de cerrar la sesión.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (exIndex === null) return false;
+      setExIndex(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [exIndex]);
 
   const planned = useMemo(() => weekSessions(program).find((x) => x.id === session?.plannedSessionId), [program, session?.plannedSessionId]);
 
@@ -44,6 +74,8 @@ export default function SesionScreen() {
       </View>
     );
   }
+
+  const exercises = session.exercises;
 
   const patchSession = (fn: (s: LoggedSession) => LoggedSession) =>
     setState((s) => ({ sessions: s.sessions.map((x) => (x.id === session.id ? fn(x) : x)) }));
@@ -72,17 +104,32 @@ export default function SesionScreen() {
   const onPick = (ex: Exercise) => {
     if (picker === 'add') {
       patchSession((s) => ({ ...s, exercises: [...s.exercises, logExercise(ex)] }));
-      setExIndex(session.exercises.length);
-    } else if (picker === 'swap') {
-      const old = session.exercises[exIndex];
+    } else if (picker === 'swap' && exIndex !== null) {
+      const old = exercises[exIndex];
       const fresh = logExercise(ex);
       patchExercise(exIndex, () => ({ ...fresh, prescribedId: old.prescribedId, sets: fresh.sets.length === old.sets.length ? fresh.sets : old.sets.map((x, i) => fresh.sets[i] ?? { ...x, doneAt: null }) }));
     }
     setPicker(null);
   };
 
+  // Reordenar ejercicios: el descanso en curso sigue apuntando a su ejercicio.
+  const moveExercise = (from: number, to: number) => {
+    patchSession((s) => {
+      const list = [...s.exercises];
+      const [it] = list.splice(from, 1);
+      list.splice(to, 0, it);
+      return { ...s, exercises: list };
+    });
+    if (rest) {
+      const order = exercises.map((_, i) => i);
+      const [it] = order.splice(from, 1);
+      order.splice(to, 0, it);
+      setRest({ ...rest, ex: order.indexOf(rest.ex) });
+    }
+  };
+
   const finish = () => {
-    const any = session.exercises.some((e) => e.sets.some((x) => x.doneAt));
+    const any = exercises.some((e) => e.sets.some((x) => x.doneAt));
     if (!any) {
       confirmAction('¿Descartar la sesión?', 'No marcaste ninguna serie como hecha.', [
         { text: 'Seguir entrenando', style: 'cancel' },
@@ -103,7 +150,7 @@ export default function SesionScreen() {
   };
 
   const askFinish = () => {
-    const pending = session.exercises.some((e) => e.sets.some((x) => !x.doneAt));
+    const pending = exercises.some((e) => e.sets.some((x) => !x.doneAt));
     if (!pending) return finish();
     confirmAction('¿Terminar la sesión?', 'Quedan series sin marcar como hechas. No se cuentan.', [
       { text: 'Seguir entrenando', style: 'cancel' },
@@ -111,13 +158,19 @@ export default function SesionScreen() {
     ]);
   };
 
+  const restSecs = rest ? Math.floor((now - rest.at) / 1000) : 0;
+
   const header = (
     <View style={st.top}>
       <RachaMark size={30} />
       <View style={{ flex: 1 }}>
         <Text style={st.muted13} numberOfLines={1}>
           {session.name}
-          {session.exercises.length ? ` · ejercicio ${Math.min(exIndex, session.exercises.length - 1) + 1} de ${session.exercises.length}` : ''}
+          {exercises.length
+            ? exIndex === null
+              ? ` · ${exercises.length} ejercicio${exercises.length === 1 ? '' : 's'}`
+              : ` · ejercicio ${Math.min(exIndex, exercises.length - 1) + 1} de ${exercises.length}`
+            : ''}
         </Text>
         <Text style={st.brandLine}>RACHA · DÍA {day}</Text>
       </View>
@@ -128,82 +181,148 @@ export default function SesionScreen() {
     </View>
   );
 
-  if (!session.exercises.length) {
+  const pickerModal = (
+    <ExercisePicker
+      visible={!!picker}
+      title={picker === 'swap' ? 'Cambiar por…' : 'Agregar ejercicio'}
+      suggestedIds={picker === 'swap' && exIndex !== null && exercises[exIndex] ? findExercise(getState(), exercises[exIndex].exerciseId)?.substitutes : undefined}
+      onClose={() => setPicker(null)}
+      onPick={onPick}
+    />
+  );
+
+  const restTargetFor = (i: number) => {
+    const e = exercises[i];
+    if (!e) return 90;
+    const p = planned?.exercises.find((x) => x.id === e.prescribedId);
+    return p?.sets[0]?.restSec ?? (findExercise(getState(), e.exerciseId)?.kind === 'compuesto' ? 150 : 90);
+  };
+
+  // ——— Rutina completa: se elige el ejercicio y se reordena arrastrando ———
+  if (exIndex === null || !exercises.length) {
+    const allDone = exercises.length > 0 && exercises.every((e) => e.sets.every((x) => x.doneAt));
     return (
       <View style={[st.root, { paddingTop: insets.top }]}>
         {header}
-        <View style={{ padding: 20, gap: 12 }}>
-          <Text style={st.h1}>Entrenamiento</Text>
-          <Body muted>Agrega el primer ejercicio y anota tus series. Al terminar puedes guardarlo como rutina.</Body>
-          <Button title="Agregar ejercicio" onPress={() => setPicker('add')} />
-          <Button title="Terminar sesión" kind="ghost" onPress={finish} />
-        </View>
-        <ExercisePicker visible={!!picker} onClose={() => setPicker(null)} onPick={onPick} />
+        <ScrollView contentContainerStyle={[st.body, { paddingBottom: insets.bottom + 24 }]} scrollEnabled={!dragging}>
+          <Text style={st.h1}>{session.name}</Text>
+          {exercises.length ? (
+            <Body muted style={{ fontSize: 13 }}>Toca un ejercicio para empezarlo. Arrastra desde ≡ para cambiar el orden.</Body>
+          ) : (
+            <Body muted>Agrega el primer ejercicio y anota tus series. Al terminar puedes guardarlo como rutina.</Body>
+          )}
+          {rest ? <RestBanner t={t} secs={restSecs} target={restTargetFor(rest.ex)} label={labelAt(exercises, rest.ex)} /> : null}
+          <SortableList
+            items={exercises}
+            keyOf={(e, i) => `${e.exerciseId}-${e.prescribedId ?? ''}-${i}`}
+            rowHeight={ROW_H}
+            onMove={moveExercise}
+            onDragChange={setDragging}
+            renderRow={(e, i, handle, lifted) => {
+              const done = e.sets.filter((x) => x.doneAt).length;
+              const complete = done === e.sets.length;
+              return (
+                <View style={[st.exRow, complete && st.rowDone, lifted && { borderColor: t.currentBorder }]}>
+                  <View {...handle} accessibilityRole="adjustable" accessibilityLabel={`Arrastrar ${labelAt(exercises, i)}`} style={[st.handle, handle.style]}>
+                    <Feather name="menu" size={18} color={t.muted} />
+                  </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Abrir ${labelAt(exercises, i)}`} onPress={() => setExIndex(i)} style={({ pressed }) => [st.exRowMain, pressed && { opacity: 0.7 }]}>
+                    <Text style={st.exNum}>{i + 1}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={st.exName} numberOfLines={1}>{labelAt(exercises, i)}</Text>
+                      <Text style={st.muted12}>{done} de {e.sets.length} series</Text>
+                    </View>
+                    {complete ? <Feather name="check-circle" size={20} color={brand.aquaStrong} /> : <Feather name="chevron-right" size={20} color={t.muted} />}
+                  </Pressable>
+                </View>
+              );
+            }}
+          />
+          <Button title="+ Ejercicio" kind="secondary" onPress={() => setPicker('add')} />
+          <Button title="Terminar sesión" kind={allDone ? 'primary' : 'ghost'} onPress={exercises.length ? askFinish : finish} />
+        </ScrollView>
+        {pickerModal}
       </View>
     );
   }
 
-  const idx = Math.min(exIndex, session.exercises.length - 1);
-  const log = session.exercises[idx];
+  // ——— Un ejercicio ———
+  const idx = Math.min(exIndex, exercises.length - 1);
+  const log = exercises[idx];
   const ex = findExercise(getState(), log.exerciseId);
   const pe = planned?.exercises.find((x) => x.id === log.prescribedId);
   const workPlan = pe?.sets.filter((x) => x.type === 'efectiva') ?? [];
-  const restSec = pe?.sets[0]?.restSec ?? (ex?.kind === 'compuesto' ? 150 : 90);
+  const restSec = restTargetFor(idx);
   const next = log.sets.findIndex((x) => !x.doneAt);
   const best = bestE1rm(getState(), log.exerciseId, session.id);
   const last = lastSetsFor(getState(), log.exerciseId, session.id);
   const bw = latestBodyWeight(getState());
-  const isLast = idx === session.exercises.length - 1;
+  const isLast = idx === exercises.length - 1;
   const step = stepFor(ex?.stepKg || 1, unit);
   const kgLabel = `${unit}${ex?.bilateralDumbbells ? ' c/u' : ex?.loadType === 'asistida' ? ' asist.' : ex?.loadType === 'peso corporal + lastre' ? ' lastre' : ''}`;
+  const title = labelAt(exercises, idx);
 
   const updateSet = (i: number, patch: Partial<LoggedSet>) =>
     patchExercise(idx, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === i ? { ...x, ...patch } : x)) }));
 
+  // Un solo toque: la serie queda hecha y empieza el descanso. El descanso anterior se guarda solo.
   const markDone = (i: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    updateSet(i, { doneAt: Date.now() });
+    const at = Date.now();
+    if (rest) {
+      const secs = Math.round((at - rest.at) / 1000);
+      if (secs <= MAX_REST_SEC) patchExercise(rest.ex, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === rest.set ? { ...x, restSec: secs } : x)) }));
+    }
+    updateSet(i, { doneAt: at });
+    setRest({ at, ex: idx, set: i });
   };
-  // Descanso en dos toques: "Comenzar descanso" inicia el reloj y "Parar descanso" lo guarda.
-  const startRest = (i: number) => setRest({ at: Date.now(), ex: idx, set: i });
-  const stopRest = () => {
-    if (!rest) return;
+  // Mantener presionada una serie hecha la vuelve a dejar pendiente.
+  const undoDone = (i: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const secs = Math.round((Date.now() - rest.at) / 1000);
-    if (rest.ex === idx) updateSet(rest.set, { restSec: secs });
-    else patchExercise(rest.ex, (e) => ({ ...e, sets: e.sets.map((x, si) => (si === rest.set ? { ...x, restSec: secs } : x)) }));
-    setRest(null);
-  };
-  const toggleDone = (i: number) => {
-    if (log.sets[i].doneAt) {
-      updateSet(i, { doneAt: null });
-      if (rest?.ex === idx && rest.set === i) setRest(null);
-    } else markDone(i);
+    updateSet(i, { doneAt: null, restSec: null });
+    if (rest?.ex === idx && rest.set === i) setRest(null);
   };
 
   const addSet = () => {
     const base = log.sets[log.sets.length - 1] ?? { type: 'efectiva' as const, kg: 0, reps: 10, rir: 2, doneAt: null };
-    patchExercise(idx, (e) => ({ ...e, sets: [...e.sets, { ...base, type: 'efectiva', doneAt: null }] }));
+    patchExercise(idx, (e) => ({ ...e, sets: [...e.sets, { ...base, type: 'efectiva', doneAt: null, restSec: null }] }));
   };
-  const removeLastSet = () => {
+  const removeSet = (i: number) => {
     if (log.sets.length <= 1) return;
-    patchExercise(idx, (e) => ({ ...e, sets: e.sets.slice(0, -1) }));
-    if (rest?.ex === idx && rest.set >= log.sets.length - 1) setRest(null);
+    patchExercise(idx, (e) => ({ ...e, sets: e.sets.filter((_, si) => si !== i) }));
+    if (rest?.ex === idx) {
+      if (rest.set === i) setRest(null);
+      else if (rest.set > i) setRest({ ...rest, set: rest.set - 1 });
+    }
   };
   const toggleType = (i: number) => updateSet(i, { type: log.sets[i].type === 'aprox' ? 'efectiva' : 'aprox' });
 
   const removeExercise = () =>
-    confirmAction(`¿Quitar ${ex?.name ?? 'este ejercicio'}?`, 'Se quita de este entrenamiento con sus series anotadas.', [
+    confirmAction(`¿Borrar ${title}?`, 'Se quita de este entrenamiento con sus series anotadas.', [
       { text: 'Cancelar', style: 'cancel' },
       {
-        text: 'Quitar',
+        text: 'Borrar',
         style: 'destructive',
         onPress: () => {
           patchSession((s) => ({ ...s, exercises: s.exercises.filter((_, i) => i !== idx) }));
-          setExIndex(Math.max(0, idx - 1));
+          if (rest?.ex === idx) setRest(null);
+          else if (rest && rest.ex > idx) setRest({ ...rest, ex: rest.ex - 1 });
+          setExIndex(exercises.length > 1 ? Math.max(0, idx - 1) : null);
         },
       },
     ]);
+
+  // Copia el ejercicio a la biblioteca como «Nombre (2)», lo agrega justo debajo con las mismas cargas
+  // y abre el editor del nombre.
+  const copyExercise = () => {
+    if (!ex) return;
+    const lib = copyExerciseToLibrary(ex);
+    const copy: LoggedExercise = { ...log, exerciseId: lib.id, prescribedId: null, sets: log.sets.map((x) => ({ ...x, doneAt: null, restSec: null })) };
+    patchSession((s) => ({ ...s, exercises: [...s.exercises.slice(0, idx + 1), copy, ...s.exercises.slice(idx + 1)] }));
+    if (rest && rest.ex > idx) setRest({ ...rest, ex: rest.ex + 1 });
+    setExIndex(idx + 1);
+    setRenaming({ id: lib.id, name: lib.name });
+  };
 
   const goExercise = (i: number) => setExIndex(i);
 
@@ -219,12 +338,30 @@ export default function SesionScreen() {
       {header}
 
       <ScrollView contentContainerStyle={st.body} keyboardShouldPersistTaps="handled">
-        <View style={st.titleRow}>
-          <Pressable style={{ flex: 1 }} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${log.exerciseId}`)}>
-            <Text style={st.h1}>{ex?.name ?? log.exerciseId}</Text>
+        <View style={st.toolbar}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Ver rutina completa" onPress={() => setExIndex(null)} hitSlop={6} style={st.toolBack}>
+            <Feather name="list" size={18} color={t.text} />
+            <Text style={st.toolBackText}>Rutina</Text>
           </Pressable>
-          <Text style={st.planText}>{planText}</Text>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <IconBtn t={t} icon="repeat" label="Cambiar ejercicio" onPress={() => setPicker('swap')} />
+            <IconBtn t={t} icon="copy" label="Copiar ejercicio" onPress={copyExercise} />
+            <IconBtn t={t} icon="trash-2" label="Borrar ejercicio" onPress={removeExercise} danger />
+          </View>
         </View>
+
+        <View style={{ gap: 4 }}>
+          <View style={st.titleRow}>
+            <IconBtn t={t} icon="chevron-left" label="Ejercicio anterior" onPress={() => goExercise(idx - 1)} disabled={idx === 0} />
+            <Pressable style={{ flex: 1 }} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${log.exerciseId}`)}>
+              <Text style={[st.h1, { textAlign: 'center' }]} numberOfLines={2}>{title}</Text>
+            </Pressable>
+            <IconBtn t={t} icon="chevron-right" label="Ejercicio siguiente" onPress={() => goExercise(idx + 1)} disabled={isLast} />
+          </View>
+          <Text style={[st.planText, { textAlign: 'center', maxWidth: undefined }]}>{planText}</Text>
+        </View>
+
+        {rest && rest.ex !== idx ? <RestBanner t={t} secs={restSecs} target={restTargetFor(rest.ex)} label={labelAt(exercises, rest.ex)} /> : null}
 
         <View style={{ gap: 6 }}>
           <View style={[st.setRow, { minHeight: 18 }]}>
@@ -233,7 +370,7 @@ export default function SesionScreen() {
             <Text style={st.head}>Reps</Text>
             <Text style={st.head}>RIR</Text>
             <Text style={[st.head, { width: 54, flex: 0 }]}>Ton. {unit}</Text>
-            <View style={{ width: 34 }} />
+            <View style={{ width: 30 }} />
           </View>
           {log.sets.map((x, i) => {
             const isNext = i === next;
@@ -241,17 +378,22 @@ export default function SesionScreen() {
             if (!aprox) workN++;
             const pr = !aprox && !!x.doneAt && best > 0 && e1rm(x.kg, x.reps) > best + 0.05;
             const ton = tonnageKg(ex, x.kg, x.reps, bw);
-            const resting = rest && rest.ex === idx && rest.set === i ? Math.floor((now - rest.at) / 1000) : null;
+            const resting = rest && rest.ex === idx && rest.set === i ? restSecs : null;
             return (
               <View key={i} style={{ gap: 4 }}>
-                <View style={[st.setRow, isNext ? st.rowNext : x.doneAt ? st.rowDone : st.rowPending]}>
+                <Pressable
+                  onLongPress={x.doneAt ? () => undoDone(i) : undefined}
+                  accessibilityHint={x.doneAt ? 'Mantén presionado para dejarla pendiente' : undefined}
+                  style={[st.setRow, isNext ? st.rowNext : x.doneAt ? st.rowDone : st.rowPending]}
+                >
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={aprox ? 'Aproximación: tocar para marcar como efectiva' : `Serie ${workN}: tocar para marcar como aproximación`}
                     onPress={() => toggleType(i)}
                     style={{ width: 30, alignItems: 'center', gap: 2 }}
                   >
-                    <Text style={st.cellN}>{aprox ? 'A' : workN}</Text>
+                    <Text style={st.cellN}>{x.doneAt ? '✓' : aprox ? 'A' : workN}</Text>
+                    {x.doneAt ? <Text style={st.cellSub}>{aprox ? 'A' : workN}</Text> : null}
                     {pr ? <Text style={st.prPill}>PR</Text> : null}
                   </Pressable>
                   <NumCell
@@ -268,99 +410,104 @@ export default function SesionScreen() {
                   <NumCell t={t} label={`RIR serie ${i + 1}`} text={String(x.rir)} dim={!x.doneAt} onCommit={(v) => updateSet(i, { rir: Math.max(0, Math.round(v)) })} onStep={(d) => updateSet(i, { rir: Math.max(0, x.rir + d) })} />
                   <Text style={[st.ton, (aprox || !x.doneAt) && { color: t.pending }]}>{aprox ? '—' : fmtWeight(ton, unit)}</Text>
                   <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: !!x.doneAt }}
-                    accessibilityLabel={x.doneAt ? 'Serie hecha, tocar para desmarcar' : 'Marcar serie como hecha'}
-                    onPress={() => toggleDone(i)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Borrar serie ${i + 1}`}
+                    disabled={log.sets.length <= 1}
+                    onPress={() => removeSet(i)}
                     hitSlop={6}
-                    style={[st.check, x.doneAt ? { backgroundColor: brand.aqua, borderColor: brand.aqua } : isNext && { borderColor: t.text }]}
+                    style={[st.delSet, log.sets.length <= 1 && { opacity: 0.3 }]}
                   >
-                    {x.doneAt ? <Text style={st.checkMark}>✓</Text> : null}
+                    <Feather name="trash-2" size={15} color={t.muted} />
                   </Pressable>
-                </View>
-                {/* Debajo de cada serie, en orden: serie hecha → comenzar descanso → parar descanso → ¡inicia tu serie! */}
+                </Pressable>
                 {!x.doneAt && i === next ? (
                   <Pressable accessibilityRole="button" onPress={() => markDone(i)} style={({ pressed }) => [st.doneBtn, pressed && { opacity: 0.8 }]}>
-                    <Text style={st.doneBtnText}>{aprox ? 'Aproximación hecha' : `Serie ${workN} hecha`}</Text>
+                    <Text style={st.doneBtnText}>{aprox ? 'Aproximación hecha' : `Serie ${workN} hecha`} · descansar</Text>
                   </Pressable>
-                ) : x.doneAt && i < log.sets.length - 1 ? (
-                  <RestRow
-                    t={t}
-                    target={restSec}
-                    running={resting}
-                    taken={x.restSec ?? null}
-                    canStart={!log.sets[i + 1].doneAt && !rest}
-                    nextPending={!log.sets[i + 1].doneAt}
-                    onStart={() => startRest(i)}
-                    onStop={stopRest}
-                  />
-                ) : x.doneAt && next < 0 && i === log.sets.length - 1 ? (
+                ) : null}
+                {x.doneAt ? <RestRow t={t} target={restSec} running={resting} taken={x.restSec ?? null} nextPending={i < log.sets.length - 1 && !log.sets[i + 1].doneAt} /> : null}
+                {x.doneAt && next < 0 && i === log.sets.length - 1 ? (
                   isLast ? (
                     <Pressable accessibilityRole="button" onPress={finish} style={({ pressed }) => [st.doneBtn, pressed && { opacity: 0.8 }]}>
                       <Text style={st.doneBtnText}>Terminar sesión</Text>
                     </Pressable>
                   ) : (
                     <Pressable accessibilityRole="button" onPress={() => goExercise(idx + 1)} style={({ pressed }) => [st.nextBtn, pressed && { opacity: 0.8 }]}>
-                      <Text style={st.nextBtnText} numberOfLines={1}>Siguiente: {findExercise(getState(), session.exercises[idx + 1].exerciseId)?.name} ›</Text>
+                      <Text style={st.nextBtnText} numberOfLines={1}>Siguiente: {labelAt(exercises, idx + 1)} ›</Text>
                     </Pressable>
                   )
                 ) : null}
               </View>
             );
           })}
+          <Pressable accessibilityRole="button" accessibilityLabel="Agregar serie" onPress={addSet} style={({ pressed }) => [st.addSet, pressed && { opacity: 0.7 }]}>
+            <Feather name="plus" size={20} color={t.text} />
+          </Pressable>
           <View style={st.rowBetween}>
             <Text style={st.muted12}>Tonelaje del ejercicio</Text>
             <Text style={st.tonTotal}>{fmtNum(toUnit(exTonnage, unit))} {unit}</Text>
           </View>
           <Text style={st.note}>
             {last
-              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Toca un número para escribirlo o usa las flechas. Toca el número de serie para marcarla como aproximación ("A", no suma volumen).`
-              : 'Primera vez con este ejercicio: escribe la carga de partida. Toca el número de serie para marcarla como aproximación.'}
+              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Toca un número para escribirlo o usa las flechas. Toca el número de serie para marcarla como aproximación ("A", no suma volumen). Mantén presionada una serie hecha para dejarla pendiente.`
+              : 'Primera vez con este ejercicio: escribe la carga de partida. Toca el número de serie para marcarla como aproximación. Mantén presionada una serie hecha para dejarla pendiente.'}
           </Text>
         </View>
 
-        <View style={st.exNav}>
-          <Pressable accessibilityRole="button" disabled={idx === 0} onPress={() => goExercise(idx - 1)} style={st.navBtn}>
-            <Text style={[st.link, idx === 0 && { opacity: 0.35 }]}>‹ Anterior</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={removeLastSet} disabled={log.sets.length <= 1} style={st.navBtn}>
-            <Text style={[st.link, log.sets.length <= 1 && { opacity: 0.35 }]}>− Serie</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={addSet} style={st.navBtn}>
-            <Text style={st.link}>+ Serie</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={isLast} onPress={() => goExercise(idx + 1)} style={st.navBtn}>
-            <Text style={[st.link, isLast && { opacity: 0.35 }]}>Siguiente ›</Text>
-          </Pressable>
-        </View>
-        <View style={st.exNav}>
-          <Pressable accessibilityRole="button" onPress={() => setPicker('swap')} style={st.navBtn}>
-            <Text style={st.link}>Cambiar ejercicio</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={removeExercise} style={st.navBtn}>
-            <Text style={st.link}>Quitar ejercicio</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setPicker('add')} style={st.navBtn}>
-            <Text style={st.link}>+ Ejercicio</Text>
-          </Pressable>
-        </View>
         <Pressable accessibilityRole="button" onPress={askFinish} style={{ alignSelf: 'center', padding: 10, marginBottom: insets.bottom }}>
           <Text style={[st.link, { color: t.muted }]}>Terminar sesión</Text>
         </Pressable>
       </ScrollView>
 
-      <ExercisePicker
-        visible={!!picker}
-        title={picker === 'swap' ? 'Cambiar por…' : 'Agregar ejercicio'}
-        suggestedIds={picker === 'swap' ? ex?.substitutes : undefined}
-        onClose={() => setPicker(null)}
-        onPick={onPick}
+      {pickerModal}
+      <RenameModal
+        visible={!!renaming}
+        title="Nombre de la copia"
+        initial={renaming?.name ?? ''}
+        onClose={() => setRenaming(null)}
+        onSave={(name) => {
+          if (renaming) renameExercise(renaming.id, name);
+          setRenaming(null);
+        }}
       />
     </View>
   );
 }
 
-function RestRow({ t, target, running, taken, canStart, nextPending, onStart, onStop }: { t: Theme; target: number; running: number | null; taken: number | null; canStart: boolean; nextPending: boolean; onStart: () => void; onStop: () => void }) {
+function IconBtn({ t, icon, label, onPress, disabled, danger }: { t: Theme; icon: keyof typeof Feather.glyphMap; label: string; onPress: () => void; disabled?: boolean; danger?: boolean }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : pressed ? 0.7 : 1 })}
+    >
+      <Feather name={icon} size={18} color={danger ? brand.orange : t.text} />
+    </Pressable>
+  );
+}
+
+// Descanso que corre en otro ejercicio (por ejemplo, al pasar al siguiente).
+function RestBanner({ t, secs, target, label }: { t: Theme; secs: number; target: number; label: string }) {
+  const st = styles(t);
+  const over = secs >= target;
+  return (
+    <View style={[st.restLine, { backgroundColor: t.surface, borderRadius: 12, paddingVertical: 8 }]} accessibilityLabel={`Descanso ${fmtClock(secs)} de ${fmtClock(target)}`}>
+      <View style={st.rowBetween}>
+        <Text style={[st.restText, over && { color: brand.aquaStrong }]}>{over ? 'Descanso cumplido' : 'Descansando'} {fmtClock(secs)} / {fmtClock(target)}</Text>
+        <Text style={st.muted12} numberOfLines={1}>tras {label}</Text>
+      </View>
+      <View style={st.bar}>
+        <View style={[st.barFill, { width: `${Math.min(1, secs / target) * 100}%` }]} />
+      </View>
+    </View>
+  );
+}
+
+// El descanso empieza solo al marcar la serie y se guarda solo al marcar la siguiente.
+function RestRow({ t, target, running, taken, nextPending }: { t: Theme; target: number; running: number | null; taken: number | null; nextPending: boolean }) {
   const st = styles(t);
   if (running !== null) {
     const over = running >= target;
@@ -368,9 +515,7 @@ function RestRow({ t, target, running, taken, canStart, nextPending, onStart, on
       <View style={st.restLine} accessibilityLabel={`Descanso ${fmtClock(running)} de ${fmtClock(target)}`}>
         <View style={st.rowBetween}>
           <Text style={[st.restText, over && { color: brand.aquaStrong }]}>{over ? 'Descanso cumplido' : 'Descansando'} {fmtClock(running)} / {fmtClock(target)}</Text>
-          <Pressable accessibilityRole="button" onPress={onStop} hitSlop={6} style={st.restBtn}>
-            <Text style={st.restBtnText}>Parar descanso</Text>
-          </Pressable>
+          {over && nextPending ? <Text style={st.goText}>¡Inicia tu serie!</Text> : null}
         </View>
         <View style={st.bar}>
           <View style={[st.barFill, { width: `${Math.min(1, running / target) * 100}%` }]} />
@@ -380,19 +525,8 @@ function RestRow({ t, target, running, taken, canStart, nextPending, onStart, on
   }
   if (taken !== null) {
     return (
-      <View style={[st.restLine, st.rowBetween]}>
+      <View style={st.restLine}>
         <Text style={st.restText}>Descansaste {fmtClock(taken)}</Text>
-        {nextPending ? <Text style={st.goText}>¡Inicia tu serie!</Text> : null}
-      </View>
-    );
-  }
-  if (canStart) {
-    return (
-      <View style={[st.restLine, st.rowBetween]}>
-        <Text style={st.restText}>Descanso · {fmtClock(target)}</Text>
-        <Pressable accessibilityRole="button" onPress={onStart} hitSlop={6} style={st.restBtn}>
-          <Text style={st.restBtnText}>Comenzar descanso</Text>
-        </Pressable>
       </View>
     );
   }
@@ -450,7 +584,7 @@ const styles = (t: Theme) =>
     bar: { height: 3, borderRadius: 2, backgroundColor: t.line, overflow: 'hidden' },
     barFill: { height: '100%', borderRadius: 4, backgroundColor: brand.aqua },
     body: { padding: 20, gap: 16 },
-    titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 },
+    titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
     h1: { fontFamily: fonts.display, fontSize: 28, lineHeight: 31, color: t.text },
     planText: { fontFamily: fonts.body, fontSize: 13, color: t.muted, textAlign: 'right', maxWidth: 140 },
     setRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 54, borderRadius: 14, paddingHorizontal: 6, paddingVertical: 2 },
@@ -485,6 +619,17 @@ const styles = (t: Theme) =>
     stepSign: { fontFamily: fonts.bodySemi, fontSize: 22, color: t.text },
     stepVal: { flex: 1, textAlign: 'center', fontFamily: fonts.displayBold, fontSize: 18, color: t.text },
     exNav: { flexDirection: 'row', justifyContent: 'space-between' },
+    exRow: { flex: 1, flexDirection: 'row', alignItems: 'center', borderRadius: 16, borderWidth: 1, borderColor: t.line, backgroundColor: t.bg, overflow: 'hidden' },
+    handle: { width: 44, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+    exRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch', paddingRight: 14 },
+    exNum: { width: 20, fontFamily: fonts.displayBold, fontSize: 16, color: t.muted },
+    exName: { fontFamily: fonts.bodySemi, fontSize: 16, color: t.text },
+    toolbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    toolBack: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8, paddingRight: 8 },
+    toolBackText: { fontFamily: fonts.bodySemi, fontSize: 15, color: t.text },
+    delSet: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+    addSet: { height: 44, borderRadius: 14, borderWidth: 1.5, borderStyle: 'dashed', borderColor: brand.aqua, alignItems: 'center', justifyContent: 'center' },
+    cellSub: { fontFamily: fonts.body, fontSize: 10, color: t.muted },
     navBtn: { paddingVertical: 10, paddingHorizontal: 4 },
     link: { fontFamily: fonts.bodySemi, fontSize: 14, color: t.text, textDecorationLine: 'underline' },
     bottom: { paddingHorizontal: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.line, gap: 8, backgroundColor: t.bg },

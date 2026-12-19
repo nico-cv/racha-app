@@ -1,7 +1,7 @@
 import { exercises as baseExercises, Exercise } from '../catalog/exercises';
 import { muscleById, MuscleGroup, muscleGroups } from '../catalog/muscles';
 import { quickTemplateIds, splitByDays, templates } from '../catalog/templates';
-import { AppState, uid } from '../data/store';
+import { AppState, getState, setState, uid } from '../data/store';
 import type { BlockType, CardioType, Goal, LoggedSession, PlannedCardio, PlannedSession, PrescribedExercise, PrescribedSet, Program } from '../data/types';
 
 export function allExercises(s: AppState): Exercise[] {
@@ -461,4 +461,54 @@ export function cardioPace(minutes: number, seconds: number | null | undefined, 
   const kmh = km / (sec / 3600);
   const paceSec = sec / km;
   return { kmh, pace: `${Math.floor(paceSec / 60)}:${String(Math.round(paceSec % 60)).padStart(2, '0')}` };
+}
+
+// Nombre para una copia: «Press banca» → «Press banca (2)»; si ya existe, (3), (4)…
+export function copyName(name: string, taken: string[]): string {
+  const base = name.replace(/\s\(\d+\)$/, '');
+  let n = 2;
+  while (taken.includes(`${base} (${n})`)) n++;
+  return `${base} (${n})`;
+}
+
+// Copia un ejercicio (del catálogo o propio) como ejercicio propio en la biblioteca, con sus ajustes de músculos.
+export function copyExerciseToLibrary(ex: Exercise): Exercise {
+  const s = getState();
+  const copy: Exercise = { ...ex, id: uid('ej'), name: copyName(ex.name, allExercises(s).map((e) => e.name)), custom: true, muscles: ex.muscles.map((m) => ({ ...m })) };
+  const personal = s.personalFactors[ex.id];
+  setState((st) => ({
+    customExercises: [...st.customExercises, copy],
+    personalFactors: personal ? { ...st.personalFactors, [copy.id]: { ...personal } } : st.personalFactors,
+  }));
+  return copy;
+}
+
+export function renameExercise(id: string, name: string) {
+  const clean = name.trim();
+  if (!clean) return;
+  setState((s) => ({ customExercises: s.customExercises.map((e) => (e.id === id ? { ...e, name: clean } : e)) }));
+}
+
+// Tonelaje por grupo muscular, semana a semana (lunes a domingo), de las últimas `weeks` semanas.
+// Cuenta solo sesiones terminadas; la más antigua va primero.
+export function weeklyGroupTonnage(s: AppState, weeks: number): { start: number; total: number; byGroup: Partial<Record<MuscleGroup, number>> }[] {
+  const out = [];
+  const thisWeek = startOfWeek();
+  for (let w = weeks - 1; w >= 0; w--) {
+    const start = startOfWeek(thisWeek - w * 7 * 86400000 + 3 * 3600000); // +3 h evita saltos por cambio de horario
+    const end = startOfWeek(start + 8 * 86400000);
+    const byGroup: Partial<Record<MuscleGroup, number>> = {};
+    const bw = latestBodyWeight(s);
+    let total = 0;
+    for (const ses of s.sessions) {
+      if (!ses.finishedAt || ses.skipped || ses.startedAt < start || ses.startedAt >= end) continue;
+      for (const m of sessionMuscleTonnage(s, ses)) byGroup[m.group] = (byGroup[m.group] ?? 0) + m.kg;
+      for (const e of ses.exercises) {
+        const ex = findExercise(s, e.exerciseId);
+        for (const x of e.sets) if (x.doneAt && x.type === 'efectiva') total += tonnageKg(ex, x.kg, x.reps, bw);
+      }
+    }
+    out.push({ start, total, byGroup });
+  }
+  return out;
 }

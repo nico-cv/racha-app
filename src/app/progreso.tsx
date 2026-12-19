@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BodyMap } from '../components/BodyMap';
 import { CardioLogList } from '../components/CardioLogList';
+import { GroupTonnageChart } from '../components/GroupTonnageChart';
 import { Body, Card, Chip, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../components/ui';
 import { VolumeList } from '../components/VolumeList';
 import { WeekFood } from '../components/WeekFood';
@@ -66,6 +67,8 @@ export default function Progreso() {
         <BodyMap volume={volume} />
         <VolumeList data={volume} priority={program?.priorityGroups} />
       </Card>
+
+      <GroupTonnageChart />
 
       {tops.length ? (
         <Card>
