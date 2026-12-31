@@ -4,6 +4,7 @@ import Feather from '@expo/vector-icons/Feather';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AthleteTag } from '../../components/AthleteTag';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { RachaMark } from '../../components/RachaMark';
 import { RenameModal } from '../../components/RenameModal';
@@ -205,6 +206,7 @@ export default function SesionScreen() {
       <View style={[st.root, { paddingTop: insets.top }]}>
         {header}
         <ScrollView contentContainerStyle={[st.body, { paddingBottom: insets.bottom + 24 }]} scrollEnabled={!dragging}>
+          <AthleteTag />
           <Text style={st.h1}>{session.name}</Text>
           {exercises.length ? (
             <Body muted style={{ fontSize: 13 }}>Toca un ejercicio para empezarlo. Arrastra desde ≡ para cambiar el orden.</Body>
@@ -326,6 +328,7 @@ export default function SesionScreen() {
 
   const goExercise = (i: number) => setExIndex(i);
 
+  const loadFixed = !!last && !!pe?.loadSetAt && !!workPlan[0]?.kg && pe.loadSetAt > last.date && pe.loadSetAt <= session.startedAt;
   const planText = workPlan.length
     ? `${workPlan.length} × ${workPlan[0].repsMin}–${workPlan[0].repsMax} · RIR ${workPlan[0].rir} · ${restSec} s`
     : `${restSec} s descanso`;
@@ -360,6 +363,13 @@ export default function SesionScreen() {
           </View>
           <Text style={[st.planText, { textAlign: 'center', maxWidth: undefined }]}>{planText}</Text>
         </View>
+
+        {pe?.notes ? (
+          <View style={{ flexDirection: 'row', gap: 8, padding: 12, borderRadius: 12, backgroundColor: t.current, borderWidth: 1, borderColor: t.currentBorder }}>
+            <Feather name="message-circle" size={16} color={t.text} style={{ marginTop: 2 }} />
+            <Text style={{ flex: 1, fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: t.text }}>{pe.notes}</Text>
+          </View>
+        ) : null}
 
         {rest && rest.ex !== idx ? <RestBanner t={t} secs={restSecs} target={restTargetFor(rest.ex)} label={labelAt(exercises, rest.ex)} /> : null}
 
@@ -449,7 +459,7 @@ export default function SesionScreen() {
           </View>
           <Text style={st.note}>
             {last
-              ? `Gris = precargado de la última vez (${fmtDay(last.date)}). Toca un número para escribirlo o usa las flechas. Toca el número de serie para marcarla como aproximación ("A", no suma volumen). Mantén presionada una serie hecha para dejarla pendiente.`
+              ? `${loadFixed ? 'Gris = carga fijada en tu rutina para esta sesión' : `Gris = precargado de la última vez (${fmtDay(last.date)})`}. Toca un número para escribirlo o usa las flechas. Toca el número de serie para marcarla como aproximación ("A", no suma volumen). Mantén presionada una serie hecha para dejarla pendiente.`
               : 'Primera vez con este ejercicio: escribe la carga de partida. Toca el número de serie para marcarla como aproximación. Mantén presionada una serie hecha para dejarla pendiente.'}
           </Text>
         </View>

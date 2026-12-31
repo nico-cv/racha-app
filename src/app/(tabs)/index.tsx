@@ -13,6 +13,7 @@ import { effectiveDay, findExercise, lastMarks, nextPlannedSession, programPosit
 import { brand, fonts, useTheme } from '../../theme';
 import { fmtWeight, useUnit } from '../../domain/units';
 import { skipSession, startSession } from '../../domain/actions';
+import { lastReviewNote } from '../../domain/coach';
 import { weekView, type SessionStatus } from '../../domain/week';
 
 const shortDays = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -31,6 +32,7 @@ export default function Hoy() {
   void reschedules;
   const state = getState();
   const next = nextPlannedSession(state);
+  const coachNote = lastReviewNote(state);
   const pos = programPosition(state);
   const days = trainedDays(state);
   const open = sessions.find((s) => !s.finishedAt);
@@ -111,6 +113,16 @@ export default function Hoy() {
         <Text style={{ fontFamily: fonts.body, fontSize: 11, color: t.muted }}>Toca un día para ver o registrar.</Text>
       </Card>
       <DayCard day={openDay === null ? null : (week.days[openDay] ?? null)} todayIdx={todayIdx} onClose={() => setOpenDay(null)} />
+
+      {coachNote ? (
+        <Card style={{ borderColor: t.currentBorder }}>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Label>Nota de tu coach</Label>
+            <Pill label={fmtDay(coachNote.at)} tone="muted" />
+          </Row>
+          <Body>{coachNote.note}</Body>
+        </Card>
+      ) : null}
 
       {open ? (
         <Card style={{ borderColor: brand.aqua, borderWidth: 2 }}>

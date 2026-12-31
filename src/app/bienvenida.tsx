@@ -5,7 +5,7 @@ import { RachaMark } from '../components/RachaMark';
 import { Body, Button, Chip, H1, Label, Row, Screen, Stepper, fmtKg } from '../components/ui';
 import { goals } from '../catalog/goals';
 import { setState, uid } from '../data/store';
-import type { Activity, Goal, Level, Profile } from '../data/types';
+import type { Activity, Goal, Level, Profile, Role } from '../data/types';
 import { activities, goalKcal, maintenanceKcal } from '../domain/nutrition';
 import { brand, fonts, useTheme } from '../theme';
 
@@ -20,6 +20,7 @@ export default function Bienvenida() {
   const t = useTheme();
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
+  const [role, setRole] = useState<Role>('alumno');
   const [level, setLevel] = useState<Level | null>(null);
   const [goal, setGoal] = useState<Goal | null>(null);
   const [weight, setWeight] = useState(75);
@@ -33,6 +34,7 @@ export default function Bienvenida() {
   const finish = () => {
     setState({
       profile: {
+        role,
         name: name.trim(),
         // Solo se pide la edad: se guarda una fecha aproximada que se puede corregir en Perfil.
         birthDate: `${new Date().getFullYear() - age}-07-01`,
@@ -76,6 +78,11 @@ export default function Bienvenida() {
           <Body muted>Unos pocos datos tuyos. Todo se puede cambiar después en Perfil.</Body>
           <Label>Tu nombre</Label>
           <TextInput value={name} onChangeText={setName} placeholder="Nombre" placeholderTextColor={t.pending} style={input} accessibilityLabel="Tu nombre" autoFocus />
+          <Label>¿Cómo vas a usar Racha?</Label>
+          <View style={{ gap: 8 }}>
+            <Option title="Para entrenar" hint="Solo mi entrenamiento" selected={role === 'alumno'} onPress={() => setRole('alumno')} />
+            <Option title="Soy coach" hint="El mío y el de mis alumnos" selected={role === 'coach'} onPress={() => setRole('coach')} />
+          </View>
           <Label>Experiencia</Label>
           <View style={{ gap: 8 }}>
             {levels.map((l) => (

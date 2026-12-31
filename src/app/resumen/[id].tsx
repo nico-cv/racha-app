@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { AthleteTag } from '../../components/AthleteTag';
 import { RachaMark } from '../../components/RachaMark';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
-import { getState, setState, useStore } from '../../data/store';
+import { SELF, getActiveId, getState, setState, useStore } from '../../data/store';
 import { createProgram, findExercise, latestBodyWeight, plannedFromLogged, sessionMuscleTonnage, sessionStats, sessionVolume, tonnageKg, trainedDays } from '../../domain/training';
 import { fmtNum, fmtWeight, toUnit, useUnit } from '../../domain/units';
 import { updateWeekSessions } from '../../data/program';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function Resumen() {
-  const { id, fin } = useLocalSearchParams<{ id: string; fin?: string }>();
+  const { id, fin, coach } = useLocalSearchParams<{ id: string; fin?: string; coach?: string }>();
   const t = useTheme();
   const session = useStore((s) => s.sessions.find((x) => x.id === id));
   const [register, setRegister] = useState(false);
@@ -34,7 +35,7 @@ export default function Resumen() {
   const muscleTon = sessionMuscleTonnage(s, session);
   const maxTon = Math.max(1, ...muscleTon.map((m) => m.kg));
   const tonU = toUnit(stats.tonnage, unit);
-  const patch = (p: { rating?: number; note?: string }) =>
+  const patch = (p: { rating?: number; note?: string; coachComment?: string }) =>
     setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, ...p } : x)) }));
 
   const big = { fontFamily: fonts.display, fontSize: 30, color: t.text };
@@ -51,7 +52,9 @@ export default function Resumen() {
       } else updateWeekSessions((l) => [...l, ps]);
       setState((st) => ({ sessions: st.sessions.map((x) => (x.id === session.id ? { ...x, plannedSessionId: ps.id, name: ps.name } : x)) }));
     }
-    if (router.canDismiss()) router.dismissAll();
+    // La sesión de un alumno se abrió desde su ficha: se vuelve ahí.
+    if (getActiveId() !== SELF && router.canGoBack()) router.back();
+    else if (router.canDismiss()) router.dismissAll();
     else router.replace('/');
   };
 
@@ -69,6 +72,7 @@ export default function Resumen() {
       <Pressable accessibilityRole="button" onPress={back} hitSlop={8} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 4 }}>
         <Text style={{ fontFamily: fonts.bodySemi, fontSize: 15, color: t.text }}>‹ {fin ? 'Volver a la sesión' : 'Volver'}</Text>
       </Pressable>
+      <AthleteTag />
       <Row style={{ justifyContent: 'space-between' }}>
         <RachaMark size={40} />
         <Pill label={fmtDay(session.startedAt)} tone="muted" />
@@ -175,6 +179,27 @@ export default function Resumen() {
               </View>
             );
           })}
+        </Card>
+      ) : null}
+
+      {coach ? (
+        <Card style={{ borderColor: t.currentBorder }}>
+          <Label>Tu comentario como coach</Label>
+          <TextInput
+            value={session.coachComment ?? ''}
+            onChangeText={(coachComment) => patch({ coachComment })}
+            placeholder="Qué estuvo bien, qué corregir, qué cambia la próxima vez…"
+            placeholderTextColor={t.pending}
+            multiline
+            accessibilityLabel="Comentario del coach"
+            style={{ fontFamily: fonts.body, fontSize: 15, color: t.text, minHeight: 70, textAlignVertical: 'top', borderWidth: 1, borderColor: t.line, borderRadius: 12, padding: 12 }}
+          />
+          <Body muted style={{ fontSize: 12 }}>Se guarda al escribir y aparece en el resumen de esta sesión.</Body>
+        </Card>
+      ) : session.coachComment?.trim() ? (
+        <Card style={{ borderColor: t.currentBorder }}>
+          <Label>Comentario del coach</Label>
+          <Body>{session.coachComment}</Body>
         </Card>
       ) : null}
 

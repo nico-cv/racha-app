@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { AthleteTag } from '../../components/AthleteTag';
 import { Body3D } from '../../components/Body3D';
 import { Body, Button, Card, H1, H2, Label, Row, Screen, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
@@ -40,7 +41,13 @@ function SmallChip({ label, selected, onPress }: { label: string; selected: bool
 }
 
 export default function Rutina() {
+  return <RoutineView />;
+}
+
+// La misma pantalla sirve para la rutina propia (pestaña) y para la de un alumno (desde su ficha).
+export function RoutineView({ embedded }: { embedded?: boolean }) {
   const t = useTheme();
+  const createRoutine = () => router.push(embedded ? '/crear-rutina?volver=1' : '/crear-rutina');
   const program = useStore((s) => s.program);
   const custom = useStore((s) => s.customExercises);
   const factors = useStore((s) => s.personalFactors);
@@ -164,19 +171,20 @@ export default function Rutina() {
 
   if (!program) {
     return (
-      <Screen>
-        <H1>Rutina</H1>
+      <Screen padTop={!embedded}>
+        {embedded ? <AthleteTag /> : <H1>Rutina</H1>}
         <Card>
-          <H2>Todavía no tienes rutina</H2>
+          <H2>{embedded ? 'Todavía no hay rutina' : 'Todavía no tienes rutina'}</H2>
           <Body muted>Créala armando tu semana en un calendario, o entrena libre y al terminar guárdalo como rutina.</Body>
-          <Button title="Crear rutina" onPress={() => router.push('/crear-rutina')} />
+          <Button title="Crear rutina" onPress={createRoutine} />
         </Card>
       </Screen>
     );
   }
 
   return (
-    <Screen scrollEnabled={!dragging}>
+    <Screen padTop={!embedded} scrollEnabled={!dragging}>
+      {embedded ? <AthleteTag /> : null}
       <Row style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <H1>Rutina</H1>
         {pos ? (
@@ -256,7 +264,7 @@ export default function Rutina() {
       </Card>
 
       <View style={{ alignItems: 'center' }}>
-        <Pressable accessibilityRole="button" onPress={() => router.push('/crear-rutina')} style={{ padding: 8 }}>
+        <Pressable accessibilityRole="button" onPress={createRoutine} style={{ padding: 8 }}>
           <Text style={{ fontFamily: fonts.bodySemi, fontSize: 14, color: t.muted, textDecorationLine: 'underline' }}>Crear rutina nueva</Text>
         </Pressable>
       </View>

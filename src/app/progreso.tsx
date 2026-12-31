@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import { AthleteTag } from '../components/AthleteTag';
 import { BodyMap } from '../components/BodyMap';
 import { CardioLogList } from '../components/CardioLogList';
 import { GroupTonnageChart } from '../components/GroupTonnageChart';
@@ -43,6 +44,7 @@ export default function Progreso() {
 
   return (
     <Screen padTop={false}>
+      <AthleteTag />
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
           <Label>Volumen semanal</Label>
@@ -72,7 +74,7 @@ export default function Progreso() {
 
       {tops.length ? (
         <Card>
-          <Label>Tus mejores 1RM estimados</Label>
+          <Label>Mejores 1RM estimados</Label>
           {tops.map((x) => (
             <Pressable key={x.id} accessibilityRole="link" onPress={() => router.push(`/ejercicio/${x.id}`)}>
               <Row style={{ justifyContent: 'space-between', paddingVertical: 4 }}>

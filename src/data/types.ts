@@ -7,7 +7,10 @@ export type Goal =
   | 'Hipertrofia' | 'Fuerza' | 'Recomposición / pérdida de grasa' | 'Resistencia muscular'
   | 'Potencia / atlético' | 'Salud general';
 
+export type Role = 'alumno' | 'coach';
+
 export type Profile = {
+  role?: Role; // coach = además de entrenar, gestiona alumnos (él mismo es el primero)
   name: string;
   birthDate: string | null; // AAAA-MM-DD
   sex: 'hombre' | 'mujer' | 'otro' | null;
@@ -55,6 +58,7 @@ export type PrescribedExercise = {
   tempo?: string;
   technique?: string;
   notes?: string;
+  loadSetAt?: number; // cuándo se fijó a mano la carga: manda sobre las marcas anteriores a esa fecha
   sets: PrescribedSet[];
 };
 
@@ -141,6 +145,7 @@ export type LoggedSession = {
   backdated?: boolean; // registrada después, para un día anterior
   rating: number | null;
   note: string;
+  coachComment?: string; // comentario del coach sobre esta sesión
   exercises: LoggedExercise[];
 };
 
@@ -152,8 +157,9 @@ export type Evaluation = {
   date: number;
   mode: EvaluationMode;
   coach: string;
+  method?: Measurement['method']; // cómo se midió la grasa
   weightKg: number;
-  bodyFatPct: number;
+  bodyFatPct: number | null;
   muscleMassKg: number | null;
   visceralFat: number | null;
   waistCm: number | null;
@@ -163,6 +169,12 @@ export type Evaluation = {
   restingHr: number | null;
   notes: string;
 };
+
+// Revisión semanal del coach. La nota le aparece al alumno en Hoy.
+export type CoachReview = { id: string; at: number; weekStart: number; note: string };
+
+// Plantilla del coach: una semana completa que se copia a cada alumno y luego se adapta.
+export type RoutineTemplate = { id: string; name: string; createdAt: number; program: Program };
 
 export type EvaluationRequest = {
   id: string;
