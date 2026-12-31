@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
+import { AthleteTag } from '../../components/AthleteTag';
 import { ExercisePicker } from '../../components/ExercisePicker';
 import { Body, Button, Card, Chip, Label, Row, Screen, Stepper, fmtKg } from '../../components/ui';
 import { VolumeList } from '../../components/VolumeList';
@@ -50,7 +51,7 @@ export default function EditarSesion() {
       patch((s) => ({ ...s, exercises: [...s.exercises, pe] }));
       setOpen(pe.id);
     } else if (picker?.mode === 'swap') {
-      patchPe(picker.peId, (pe) => ({ ...pe, exerciseId: ex.id }));
+      patchPe(picker.peId, (pe) => (pe.exerciseId === ex.id ? pe : { ...pe, exerciseId: ex.id, loadSetAt: undefined, sets: pe.sets.map((x) => ({ ...x, kg: null })) }));
     }
     setPicker(null);
   };
@@ -73,6 +74,7 @@ export default function EditarSesion() {
 
   return (
     <Screen padTop={false}>
+      <AthleteTag />
       <Label>Nombre</Label>
       <TextInput
         value={ses.name}
@@ -116,7 +118,7 @@ export default function EditarSesion() {
               {aprox ? `${aprox} aprox + ` : ''}
               {work.length} × {w ? `${w.repsMin}–${w.repsMax}` : '—'} · RIR {w?.rir ?? '—'} · {w?.restSec ?? 0} s{w?.kg ? ` · ${fmtKg(w.kg)} kg` : ''}
             </Body>
-            {isOpen ? <PrescriptionEditor pe={pe} stepKg={ex?.stepKg || 1} onChange={(sets) => patchPe(pe.id, (x) => ({ ...x, sets }))} /> : null}
+            {isOpen ? <PrescriptionEditor pe={pe} stepKg={ex?.stepKg || 1} onChange={(sets) => patchPe(pe.id, (x) => ({ ...x, sets, loadSetAt: workKg(sets) !== workKg(x.sets) ? Date.now() : x.loadSetAt }))} /> : null}
             {isOpen ? (
               <>
                 <TextInput
@@ -160,6 +162,8 @@ export default function EditarSesion() {
   );
 }
 
+const workKg = (sets: PrescribedSet[]) => sets.find((x) => x.type === 'efectiva')?.kg ?? null;
+
 function LinkBtn({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   const t = useTheme();
   return (
@@ -199,7 +203,7 @@ function PrescriptionEditor({ pe, stepKg, onChange }: { pe: PrescribedExercise; 
         <Stepper label="RIR" value={String(base.rir)} onDown={() => set({ rir: Math.max(0, base.rir - 1) })} onUp={() => set({ rir: Math.min(5, base.rir + 1) })} />
         <Stepper label="Descanso (s)" value={String(base.restSec)} onDown={() => set({ restSec: Math.max(30, base.restSec - 15) })} onUp={() => set({ restSec: base.restSec + 15 })} onSet={(n) => n !== null && set({ restSec: n })} min={0} max={900} decimals={false} />
       </View>
-      <Stepper label="Carga sugerida (kg, opcional)" value={base.kg ? fmtKg(base.kg) : '—'} onDown={() => set({ kg: base.kg && base.kg - stepKg > 0 ? base.kg - stepKg : null })} onUp={() => set({ kg: (base.kg ?? 0) + stepKg })} onSet={(n) => set({ kg: n || null })} min={0} />
+      <Stepper label="Carga para la próxima sesión (kg, opcional)" value={base.kg ? fmtKg(base.kg) : '—'} onDown={() => set({ kg: base.kg && base.kg - stepKg > 0 ? base.kg - stepKg : null })} onUp={() => set({ kg: (base.kg ?? 0) + stepKg })} onSet={(n) => set({ kg: n || null })} min={0} />
     </View>
   );
 }

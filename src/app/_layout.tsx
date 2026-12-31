@@ -43,6 +43,11 @@ export default function RootLayout() {
         <Stack.Screen name="cardio/index" options={{ title: "" }} />
         <Stack.Screen name="cardio/hacer" options={{ title: "Hacer cardio" }} />
         <Stack.Screen name="cardio/registro" options={{ title: "Bitácora" }} />
+        <Stack.Screen name="alumno/[id]" options={{ title: "" }} />
+        <Stack.Screen name="alumno/nuevo" options={{ title: "Nuevo alumno" }} />
+        <Stack.Screen name="alumno/rutina" options={{ title: "Rutina" }} />
+        <Stack.Screen name="alumno/evaluacion" options={{ title: "Evaluación" }} />
+        <Stack.Screen name="alumno/plantillas" options={{ title: "Plantillas" }} />
         <Stack.Screen name="progreso" options={{ title: "Progreso" }} />
         <Stack.Screen name="comida/agregar" options={{ title: "Agregar alimento" }} />
         <Stack.Screen name="comida/alimento" options={{ title: "Nuevo alimento" }} />

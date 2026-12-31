@@ -217,11 +217,14 @@ export function newLoggedSession(s: AppState, planned: PlannedSession | null): L
       const last = lastSetsFor(s, pe.exerciseId);
       const lastWork = last?.sets.filter((x) => x.type === 'efectiva') ?? [];
       let wi = 0;
+      // Una carga fijada después de la última vez manda; si no, se parte de lo que hizo la última vez.
+      const fixed = !!pe.loadSetAt && (!last || pe.loadSetAt > last.date);
       return {
         exerciseId: pe.exerciseId,
         prescribedId: pe.id,
         factors: ex ? factorsFor(s, ex) : {},
         sets: pe.sets.map((ps) => {
+          if (fixed && ps.kg !== null) return { type: ps.type, kg: ps.kg, reps: ps.repsMin, rir: ps.rir, doneAt: null };
           const prev = ps.type === 'efectiva' ? lastWork[Math.min(wi++, Math.max(0, lastWork.length - 1))] : undefined;
           return {
             type: ps.type,

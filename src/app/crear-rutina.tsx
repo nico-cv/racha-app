@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AthleteTag } from '../components/AthleteTag';
 import { Body3D } from '../components/Body3D';
 import { confirmAction } from '../components/confirm';
 import { Body, Button, Chip, H1, Label, Row } from '../components/ui';
@@ -28,6 +29,7 @@ const phases: { id: BlockType; hint: string }[] = [
 type Slot = { id: string; day: number; block?: number; order?: number; templateId: string };
 
 export default function CrearRutina() {
+  const { volver } = useLocalSearchParams<{ volver?: string }>(); // abierta desde la ficha de un alumno
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const profileGoal = useStore((s) => s.profile?.goal ?? 'Hipertrofia');
@@ -84,10 +86,11 @@ export default function CrearRutina() {
   const create = () => {
     const go = () => {
       setState({ program: createProgramFromPlan(getState(), plan) });
-      router.replace('/rutina');
+      if (volver) router.back();
+      else router.replace('/rutina');
     };
     if (!hasProgram) return go();
-    confirmAction('¿Reemplazar tu rutina?', 'La rutina actual se cambia por esta. Tu historial no se toca.', [
+    confirmAction('¿Reemplazar la rutina?', 'La rutina actual se cambia por esta. El historial no se toca.', [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Reemplazar', style: 'destructive', onPress: go },
     ]);
@@ -97,6 +100,7 @@ export default function CrearRutina() {
 
   return (
     <ScrollView scrollEnabled={!dragging} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 40 + insets.bottom, gap: 14 }}>
+      <AthleteTag />
       <Row style={{ gap: 6 }}>
         {[0, 1, 2].map((i) => <View key={i} style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: i <= step ? brand.aqua : t.line }} />)}
       </Row>

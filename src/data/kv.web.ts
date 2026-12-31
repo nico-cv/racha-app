@@ -16,4 +16,11 @@ export const kv = {
       // sin almacenamiento: los datos duran mientras la página esté abierta
     }
   },
+  remove: (k: string) => {
+    try {
+      localStorage.removeItem(PREFIX + k);
+    } catch {
+      // sin almacenamiento no hay nada que borrar
+    }
+  },
 };

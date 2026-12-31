@@ -1,13 +1,16 @@
-import { Redirect, Tabs } from 'expo-router';
+import { useCallback } from 'react';
+import { Redirect, Tabs, useFocusEffect } from 'expo-router';
 import type { ColorValue } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useStore } from '../../data/store';
+import { SELF, setActiveAthlete, useAthlete } from '../../data/store';
 import { brand, fonts, useTheme } from '../../theme';
 
 export default function TabLayout() {
   const t = useTheme();
-  const profile = useStore((s) => s.profile);
+  const profile = useAthlete(SELF, (s) => s.profile);
+  // Las pestañas siempre son de uno mismo: al volver de la ficha de un alumno se deja de trabajar sobre él.
+  useFocusEffect(useCallback(() => setActiveAthlete(SELF), []));
   // La barra queda sobre los botones de Android (atrás, inicio), no debajo de ellos.
   const insets = useSafeAreaInsets();
   if (!profile) return <Redirect href="/bienvenida" />;
@@ -30,6 +33,7 @@ export default function TabLayout() {
       {/* El cronómetro sigue disponible desde Hoy; su lugar en la barra lo ocupa Comida. */}
       <Tabs.Screen name="cronometro" options={{ title: 'Cronómetro', href: null }} />
       <Tabs.Screen name="ejercicios" options={{ title: 'Ejercicios', tabBarIcon: icon('list') }} />
+      <Tabs.Screen name="coach" options={{ title: 'Coach', tabBarIcon: icon('users'), href: profile.role === 'coach' ? undefined : null }} />
       <Tabs.Screen name="perfil" options={{ title: 'Perfil', tabBarIcon: icon('user') }} />
     </Tabs>
   );

@@ -1,3 +1,4 @@
+import { AthleteTag } from '../../components/AthleteTag';
 import { Pressable, Text, View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Body, Button, Card, H1, Label, Pill, Row, Screen, fmtDay, fmtKg } from '../../components/ui';
@@ -57,6 +58,7 @@ export default function EjercicioDetalle() {
 
   return (
     <Screen padTop={false}>
+      <AthleteTag />
       <Stack.Screen options={{ title: '' }} />
       <H1>{ex.name}</H1>
       <Row style={{ flexWrap: 'wrap' }}>
